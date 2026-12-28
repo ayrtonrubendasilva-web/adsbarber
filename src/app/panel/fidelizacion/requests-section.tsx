@@ -30,7 +30,7 @@ export function RequestsSection({ requests }: { requests: RequestRow[] }) {
     const r = await confirmServiceRequestAction({ id });
     setBusyId(null);
     if (r.ok) {
-      toast.success(r.data?.rewardCreated ? "Corte confirmado ¡y premio generado!" : "Corte confirmado");
+      toast.success(r.data?.rewardCreated ? "Sello confirmado ¡y premio generado!" : "Sello confirmado");
       router.refresh();
     } else toast.error(r.error);
   }
@@ -50,7 +50,7 @@ export function RequestsSection({ requests }: { requests: RequestRow[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Solicitudes de corte pendientes</CardTitle>
+        <CardTitle>Solicitudes de sello pendientes</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="divide-y">

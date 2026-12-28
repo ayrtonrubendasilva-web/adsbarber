@@ -122,6 +122,23 @@ export const newCustomerSchema = z.object({
 
 export type NewCustomerInput = z.infer<typeof newCustomerSchema>;
 
+// ── Página pública de fidelización ───────────────────────────
+
+export const publicCustomerSchema = z.object({
+  slug: z.string().min(2),
+  name: z.string().trim().min(2, "Nombre requerido").max(80),
+  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
+  dni: z.string().trim().min(4, "DNI requerido").max(20),
+  whatsapp: z.string().trim().max(40).optional(),
+});
+
+export const stampRequestSchema = publicCustomerSchema.extend({
+  serviceId: z.string().min(1, "Seleccioná un servicio"),
+});
+
+export type PublicCustomerInput = z.infer<typeof publicCustomerSchema>;
+export type StampRequestInput = z.infer<typeof stampRequestSchema>;
+
 export const appointmentCreateSchema = z
   .object({
     customerId: z.string().optional(),

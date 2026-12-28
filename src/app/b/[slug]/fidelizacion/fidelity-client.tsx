@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { UserPlus, Search } from "lucide-react";
 import { registerPublicCustomerAction, requestStampAction } from "@/lib/actions/public";
@@ -89,6 +90,7 @@ export function RegisterForm({
   slug: string;
   defaultDni?: string;
 }) {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [lastName, setLastName] = useState("");
   const [dni, setDni] = useState(defaultDni);
@@ -101,19 +103,17 @@ export function RegisterForm({
       return;
     }
     setBusy(true);
-    try {
-      await registerPublicCustomerAction({
-        slug,
-        name,
-        lastName,
-        dni,
-        whatsapp: whatsapp || undefined,
-      });
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error al registrarte");
-    } finally {
-      setBusy(false);
-    }
+    const r = await registerPublicCustomerAction({
+      slug,
+      name,
+      lastName,
+      dni,
+      whatsapp: whatsapp || undefined,
+    });
+    setBusy(false);
+    if (r.ok && r.data) {
+      router.push(`/b/${slug}/fidelizacion?dni=${encodeURIComponent(r.data.dni)}`);
+    } else if (!r.ok) toast.error(r.error);
   }
 
   return (

@@ -246,12 +246,14 @@ export async function logCutAudit(input: {
   });
 }
 
-/** Confirma una solicitud de corte (QR / sin turno) → registra el corte y el sello. */
+/** Confirma una solicitud de sello (QR / sin turno) → registra el corte y el sello. */
 export async function confirmServiceRequest(input: {
   tenantId: string;
   requestId: string;
   userId: string;
   price?: number;
+  /** Barbero que confirma: se usa si la solicitud no tiene barbero asignado. */
+  barberId?: string;
 }) {
   return prisma.$transaction(
     async (tx) => {
@@ -270,7 +272,7 @@ export async function confirmServiceRequest(input: {
         data: {
           tenantId: input.tenantId,
           customerId: req.customerId,
-          barberId: req.barberId,
+          barberId: req.barberId ?? input.barberId ?? null,
           serviceId: req.serviceId,
           date: new Date(),
           price,

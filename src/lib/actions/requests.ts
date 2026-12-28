@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { requireTenantActionUser } from "@/lib/access";
+import { requireTenantActionUser, getBarberIdForUser } from "@/lib/access";
 import { AppError, run, type ActionResult } from "@/lib/errors";
 import { confirmServiceRequest } from "@/lib/services/cuts";
 import { logAudit } from "@/lib/services/audit";
@@ -12,11 +12,13 @@ export async function confirmServiceRequestAction(input: {
 }): Promise<ActionResult<{ rewardCreated: boolean }>> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    const ownBarberId = await getBarberIdForUser(user);
     const result = await confirmServiceRequest({
       tenantId: user.tenantId!,
       requestId: input.id,
       userId: user.id,
       price: input.price,
+      barberId: ownBarberId ?? undefined,
     });
     return { rewardCreated: result.reward != null };
   });
