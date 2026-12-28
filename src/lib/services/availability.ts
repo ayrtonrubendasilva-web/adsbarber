@@ -6,6 +6,15 @@ export type Slot = { startsAt: Date; endsAt: Date };
 
 const STEP_MIN = 15;
 
+type SlotOptions = {
+  /** Excluye un turno del chequeo de superposición (al editar ese mismo turno). */
+  excludeAppointmentId?: string;
+  /** Aplica anticipación mínima/máxima (pensado para reserva online). */
+  applyAdvanceLimits?: boolean;
+  /** Minutos extra a evaluar además de la grilla de 15 min (p. ej. la hora actual al editar). */
+  includeMinutes?: number;
+};
+
 /** Barberos activos de una barbería; opcionalmente filtrados por servicio. */
 export async function getActiveBarbers(tenantId: string, serviceId?: string) {
   const tenant = await prisma.tenant.findUnique({
@@ -32,6 +41,7 @@ async function slotsForBarber(
   serviceDurationMin: number,
   date: Date,
   settings: Awaited<ReturnType<typeof getTenantSettings>>,
+  opts: SlotOptions = {},
 ): Promise<Slot[]> {
   const day = date.getDay();
 
@@ -69,10 +79,14 @@ async function slotsForBarber(
       startsAt: { lt: endOfDay },
       endsAt: { gt: startOfDay },
       status: { notIn: ["CANCELLED", "NO_SHOW"] },
+      ...(opts.excludeAppointmentId
+        ? { id: { not: opts.excludeAppointmentId } }
+        : {}),
     },
   });
 
   const gap = settings.slotGapMin;
+  const applyAdvance = opts.applyAdvanceLimits !== false;
   const now = new Date();
   const minAdvance = new Date(
     now.getTime() + settings.minAdvanceHours * 3600 * 1000,
@@ -80,13 +94,22 @@ async function slotsForBarber(
   const maxAdvance = new Date(now);
   maxAdvance.setDate(maxAdvance.getDate() + settings.maxAdvanceDays);
 
-  const slots: Slot[] = [];
-
+  // Grilla de inicios cada 15 min + horario puntual a incluir (si aplica)
+  const candidates = new Set<number>();
   for (
     let m = wh.openMinutes;
     m + serviceDurationMin <= wh.closeMinutes;
     m += STEP_MIN
   ) {
+    candidates.add(m);
+  }
+  if (opts.includeMinutes != null) candidates.add(opts.includeMinutes);
+
+  const slots: Slot[] = [];
+
+  for (const m of [...candidates].sort((a, b) => a - b)) {
+    if (m < wh.openMinutes || m + serviceDurationMin > wh.closeMinutes) continue;
+
     const s = new Date(date);
     s.setHours(0, 0, 0, 0);
     s.setMinutes(m);
@@ -94,8 +117,10 @@ async function slotsForBarber(
     e.setHours(0, 0, 0, 0);
     e.setMinutes(m + serviceDurationMin);
 
-    if (s < minAdvance) continue;
-    if (s > maxAdvance) break;
+    if (applyAdvance) {
+      if (s < minAdvance) continue;
+      if (s > maxAdvance) continue;
+    }
 
     // Descanso
     if (wh.breakStartMinutes != null && wh.breakEndMinutes != null) {
@@ -172,6 +197,34 @@ export async function getAvailableSlots(params: {
   }
   return [...map.values()].sort(
     (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+}
+
+/**
+ * Horarios disponibles para agendar manualmente desde el panel.
+ * Usa los horarios laborales, descansos, bloqueos y turnos existentes del barbero,
+ * con la duración elegida para el turno. No aplica límites de anticipación.
+ */
+export async function getAgendaSlots(params: {
+  tenantId: string;
+  barberId: string;
+  date: Date;
+  durationMin: number;
+  excludeAppointmentId?: string;
+  includeMinutes?: number;
+}): Promise<Slot[]> {
+  const settings = await getTenantSettings(params.tenantId);
+  return slotsForBarber(
+    params.tenantId,
+    params.barberId,
+    params.durationMin,
+    params.date,
+    settings,
+    {
+      excludeAppointmentId: params.excludeAppointmentId,
+      applyAdvanceLimits: false,
+      includeMinutes: params.includeMinutes,
+    },
   );
 }
 

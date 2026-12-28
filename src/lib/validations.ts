@@ -139,6 +139,12 @@ export const stampRequestSchema = publicCustomerSchema.extend({
 export type PublicCustomerInput = z.infer<typeof publicCustomerSchema>;
 export type StampRequestInput = z.infer<typeof stampRequestSchema>;
 
+const durationField = z.coerce
+  .number()
+  .int("Duración inválida")
+  .min(5, "La duración mínima es 5 minutos")
+  .max(480, "La duración máxima es 480 minutos");
+
 export const appointmentCreateSchema = z
   .object({
     customerId: z.string().optional(),
@@ -147,6 +153,7 @@ export const appointmentCreateSchema = z
     barberId: z.string().min(1),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     time: z.string().regex(/^\d{2}:\d{2}$/),
+    durationMin: durationField.optional(),
     notes: z.string().trim().max(500).optional(),
   })
   .refine((d) => d.customerId || d.newCustomer, {
@@ -155,6 +162,26 @@ export const appointmentCreateSchema = z
   });
 
 export type AppointmentCreateInput = z.infer<typeof appointmentCreateSchema>;
+
+export const appointmentRescheduleSchema = z.object({
+  id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  durationMin: durationField.optional(),
+  serviceId: z.string().optional(),
+  barberId: z.string().optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export type AppointmentRescheduleInput = z.infer<typeof appointmentRescheduleSchema>;
+
+export const agendaSlotsSchema = z.object({
+  barberId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  durationMin: durationField,
+  excludeAppointmentId: z.string().optional(),
+  includeTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+});
 
 // ── Configuración ────────────────────────────────────────────
 

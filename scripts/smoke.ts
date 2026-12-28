@@ -2,7 +2,12 @@ import { PrismaClient, Role, Modality } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { createAppointment, rescheduleAppointment } from "../src/lib/services/booking";
 import { completeAppointment, registerManualCut, redeemReward } from "../src/lib/services/cuts";
-import { getAvailableSlots, getActiveBarbers, findBarberForSlot } from "../src/lib/services/availability";
+import {
+  getAvailableSlots,
+  getActiveBarbers,
+  findBarberForSlot,
+  getAgendaSlots,
+} from "../src/lib/services/availability";
 import { ensureTenantSettings } from "../src/lib/services/settings";
 
 const prisma = new PrismaClient();
@@ -82,6 +87,38 @@ async function main() {
   const anyBarber = await findBarberForSlot(tenant.id, corte.id, firstSlot);
   check("individual: autoasignación de barbero", anyBarber === barber.id, anyBarber);
 
+  const slotAt = (list: { startsAt: Date }[], minutes: number) =>
+    list.find(
+      (s) =>
+        s.startsAt.getHours() * 60 + s.startsAt.getMinutes() === minutes,
+    );
+
+  // 5c. Horarios del panel según duración elegida y horario laboral
+  const agendaSlots30 = await getAgendaSlots({
+    tenantId: tenant.id,
+    barberId: barber.id,
+    date: testDate,
+    durationMin: 30,
+  });
+  const agendaSlots60 = await getAgendaSlots({
+    tenantId: tenant.id,
+    barberId: barber.id,
+    date: testDate,
+    durationMin: 60,
+  });
+  check(
+    "getAgendaSlots: 30 min ofrece 19:30 (hasta 20:00)",
+    !!slotAt(agendaSlots30, 19 * 60 + 30),
+  );
+  check(
+    "getAgendaSlots: 60 min no ofrece 19:30 y sí 19:00",
+    !slotAt(agendaSlots60, 19 * 60 + 30) && !!slotAt(agendaSlots60, 19 * 60),
+  );
+  check(
+    "getAgendaSlots: respeta horario laboral (sin turnos antes de las 8)",
+    !slotAt(agendaSlots30, 7 * 60 + 45),
+  );
+
   // 6. Crear turno
   const appt = await createAppointment({
     tenantId: tenant.id,
@@ -110,6 +147,81 @@ async function main() {
     doubleBooked = true;
   }
   check("previene doble reserva (superposición)", doubleBooked);
+
+  // 7b. Duración personalizada por turno y superposición al extenderla
+  const slot900 = slotAt(agendaSlots30, 9 * 60)!;
+  const longAppt = await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: slot900.startsAt,
+    durationMin: 60,
+    source: "MANUAL",
+    userId: admin.id,
+  });
+  check(
+    "turno con duración personalizada (60 min)",
+    longAppt.durationMin === 60 &&
+      longAppt.endsAt.getTime() - longAppt.startsAt.getTime() === 60 * 60000,
+  );
+
+  let overlapRejected = false;
+  try {
+    await createAppointment({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: new Date(slot900.startsAt.getTime() + 45 * 60000),
+      source: "MANUAL",
+      userId: admin.id,
+    });
+  } catch {
+    overlapRejected = true;
+  }
+  check("rechaza turno que se superpone con uno de mayor duración", overlapRejected);
+
+  const slot845 = slotAt(agendaSlots30, 8 * 60 + 45)!;
+  const shortAppt = await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: slot845.startsAt,
+    durationMin: 15,
+    source: "MANUAL",
+    userId: admin.id,
+  });
+  let extendRejected = false;
+  try {
+    await rescheduleAppointment({
+      tenantId: tenant.id,
+      appointmentId: shortAppt.id,
+      durationMin: 30,
+      userId: admin.id,
+    });
+  } catch {
+    extendRejected = true;
+  }
+  check("rechaza extender duración si se superpone con otro turno", extendRejected);
+
+  let outOfHoursRejected = false;
+  try {
+    await createAppointment({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: new Date(slot900.startsAt.getTime() + 11 * 3600 * 1000 - 15 * 60000),
+      durationMin: 60,
+      source: "MANUAL",
+      userId: admin.id,
+    });
+  } catch {
+    outOfHoursRejected = true;
+  }
+  check("rechaza turno que termina fuera del horario laboral", outOfHoursRejected);
 
   // 8. Finalizar turno → 1 sello
   const r1 = await completeAppointment({
@@ -175,7 +287,7 @@ async function main() {
       source: "MANUAL",
       userId: admin.id,
     });
-    const target = new Date(newSlot.startsAt.getTime() + 30 * 60000);
+    const target = new Date(newSlot.startsAt.getTime() - 30 * 60000);
     await rescheduleAppointment({
       tenantId: tenant.id,
       appointmentId: appt2.id,

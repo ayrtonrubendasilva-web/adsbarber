@@ -48,6 +48,12 @@ export function formatTime(date: Date | string | number): string {
   }).format(new Date(date));
 }
 
+/** Hora local en formato 24h "HH:mm" (estable, sin AM/PM del locale). */
+export function formatTime24(date: Date | string | number): string {
+  const d = new Date(date);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function formatDate(date: Date | string | number): string {
   return new Intl.DateTimeFormat("es-AR", {
     day: "2-digit",

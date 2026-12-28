@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -18,7 +18,7 @@ import {
   Pencil,
 } from "lucide-react";
 import type { AppointmentStatus } from "@prisma/client";
-import { cn, formatTime, toDateKey } from "@/lib/utils";
+import { cn, formatTime24, toDateKey } from "@/lib/utils";
 import { APPOINTMENT_STATUS, APPOINTMENT_STATUS_BADGE } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,7 @@ import {
   rescheduleAppointmentAction,
   setAppointmentStatusAction,
   completeAppointmentAction,
+  getAgendaSlotsAction,
 } from "@/lib/actions/appointments";
 
 type Appt = {
@@ -71,6 +72,7 @@ type AgendaData = {
   modality: string;
   isAdmin: boolean;
   barberScopeId: string | null;
+  defaultDurationMin: number;
   appointments: Appt[];
   barbers: { id: string; name: string; active: boolean; isPrimary: boolean }[];
   services: { id: string; name: string; durationMin: number; price: number }[];
@@ -247,8 +249,9 @@ export function AgendaClient({ data }: { data: AgendaData }) {
               <DialogHeader>
                 <DialogTitle>{selected.customerName}</DialogTitle>
                 <DialogDescription>
-                  {formatTime(selected.startsAt)} – {formatTime(selected.endsAt)} ·{" "}
-                  {selected.serviceName} · {selected.barberName}
+                  {formatTime24(selected.startsAt)} – {formatTime24(selected.endsAt)} (
+                  {selected.durationMin} min) · {selected.serviceName} ·{" "}
+                  {selected.barberName}
                 </DialogDescription>
               </DialogHeader>
 
@@ -319,7 +322,18 @@ export function AgendaClient({ data }: { data: AgendaData }) {
         onOpenChange={setEditOpen}
         appt={selected}
         data={data}
-        onSave={(input) => act(() => rescheduleAppointmentAction({ id: input.id, date: input.date, time: input.time, serviceId: input.serviceId, barberId: input.barberId }))}
+        onSave={(input) =>
+          act(() =>
+            rescheduleAppointmentAction({
+              id: input.id,
+              date: input.date,
+              time: input.time,
+              durationMin: input.durationMin,
+              serviceId: input.serviceId,
+              barberId: input.barberId,
+            }),
+          )
+        }
       />
 
       <FinishDialog
@@ -353,14 +367,16 @@ function ApptCard({ a, onSelect }: { a: Appt; onSelect: (a: Appt) => void }) {
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-brand">{formatTime(a.startsAt)}</span>
+        <span className="text-xs font-semibold text-brand">
+          {formatTime24(a.startsAt)} – {formatTime24(a.endsAt)}
+        </span>
         <Badge variant={APPOINTMENT_STATUS_BADGE[a.status]} className="px-1.5 py-0 text-[10px]">
           {APPOINTMENT_STATUS[a.status]}
         </Badge>
       </div>
       <div className="mt-0.5 truncate text-sm font-medium">{a.customerName}</div>
       <div className="truncate text-xs text-muted-foreground">
-        {a.serviceName}
+        {a.serviceName} · {a.durationMin} min
         {a.barberName ? ` · ${a.barberName}` : ""}
       </div>
     </button>
@@ -498,7 +514,7 @@ function MonthView({
                     key={a.id}
                     className="truncate rounded bg-muted px-1 py-0.5 text-[10px]"
                   >
-                    {formatTime(a.startsAt)} {a.customerName.split(" ")[0]}
+                    {formatTime24(a.startsAt)} {a.customerName.split(" ")[0]} · {a.durationMin}m
                   </div>
                 ))}
                 {list.length > 2 && (
@@ -509,6 +525,192 @@ function MonthView({
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const DURATION_PRESETS = [15, 30, 45, 60];
+
+type SlotDto = { startsAt: string; endsAt: string };
+
+/** Consulta los horarios disponibles del barbero para una fecha y duración. */
+function useAgendaSlots(params: {
+  enabled: boolean;
+  barberId: string;
+  date: string;
+  durationMin: number;
+  excludeId?: string;
+  includeTime?: string;
+}) {
+  const { enabled, barberId, date, durationMin, excludeId, includeTime } = params;
+  const includeTimeRef = useRef(includeTime);
+  includeTimeRef.current = includeTime;
+
+  const [slots, setSlots] = useState<SlotDto[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const validDuration =
+      Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+    if (!enabled || !barberId || !date || !validDuration) {
+      setSlots([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const timer = setTimeout(async () => {
+      const r = await getAgendaSlotsAction({
+        barberId,
+        date,
+        durationMin,
+        excludeAppointmentId: excludeId,
+        includeTime: includeTimeRef.current || undefined,
+      });
+      if (cancelled) return;
+      setLoading(false);
+      if (r.ok && r.data) {
+        setSlots(r.data.slots);
+      } else {
+        setSlots([]);
+        setError(r.ok ? "No se pudieron calcular los horarios." : r.error);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [enabled, barberId, date, durationMin, excludeId]);
+
+  return { slots, loading, error };
+}
+
+/** Selector de duración del turno en minutos (input + atajos). */
+function DurationField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>Duración (min)</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="number"
+          min={5}
+          max={480}
+          step={5}
+          value={Number.isFinite(value) ? value : ""}
+          onChange={(e) =>
+            onChange(e.target.value === "" ? 0 : Number(e.target.value))
+          }
+          className="h-9 w-20"
+        />
+        <div className="flex flex-wrap gap-1">
+          {DURATION_PRESETS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => onChange(d)}
+              className={cn(
+                "rounded-md border px-2 py-1 text-xs transition-colors",
+                value === d
+                  ? "border-brand bg-brand/15 text-brand"
+                  : "text-muted-foreground hover:bg-accent",
+              )}
+            >
+              {d}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Tarjetas de horarios disponibles para el turno. */
+function SlotGrid({
+  slots,
+  loading,
+  error,
+  value,
+  onChange,
+}: {
+  slots: SlotDto[];
+  loading: boolean;
+  error: string | null;
+  value: string;
+  onChange: (time: string) => void;
+}) {
+  const selectedAvailable =
+    !!value && slots.some((s) => formatTime24(s.startsAt) === value);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label>Horarios disponibles</Label>
+        {!loading && !error && slots.length > 0 && (
+          <span className="text-xs text-muted-foreground">
+            {slots.length} horario{slots.length === 1 ? "" : "s"}
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <Spinner /> Calculando horarios...
+        </div>
+      ) : error ? (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : slots.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+          No hay horarios disponibles para esa fecha, duración y barbero.
+        </div>
+      ) : (
+        <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
+          {slots.map((s) => {
+            const key = formatTime24(s.startsAt);
+            const active = key === value;
+            return (
+              <button
+                key={s.startsAt}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChange(key)}
+                className={cn(
+                  "rounded-lg border px-2 py-1.5 text-left transition-colors",
+                  active
+                    ? "border-brand bg-brand/15 text-brand"
+                    : "bg-card hover:border-brand/50 hover:bg-accent",
+                )}
+              >
+                <span className="block text-sm font-semibold leading-tight">
+                  {key}
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  hasta {formatTime24(s.endsAt)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {value && !loading && !error && !selectedAvailable && (
+        <p className="text-xs text-destructive">
+          El horario {value} no está disponible con esta duración (se superpone con
+          otro turno o queda fuera del horario de atención). Elegí otro.
+        </p>
+      )}
     </div>
   );
 }
@@ -524,6 +726,12 @@ function CreateDialog({
   data: AgendaData;
   onDone: () => void;
 }) {
+  const defaultBarberId = data.isAdmin
+    ? (data.barbers.find((b) => b.isPrimary && b.active)?.id ??
+      data.barbers.find((b) => b.active)?.id ??
+      "")
+    : (data.barberScopeId ?? "");
+
   const [customerId, setCustomerId] = useState("");
   const [newCustomerMode, setNewCustomerMode] = useState(false);
   const [newName, setNewName] = useState("");
@@ -531,8 +739,9 @@ function CreateDialog({
   const [newDni, setNewDni] = useState("");
   const [newWhatsapp, setNewWhatsapp] = useState("");
   const [serviceId, setServiceId] = useState("");
-  const [barberId, setBarberId] = useState(data.barbers.find((b) => b.isPrimary)?.id ?? data.barbers[0]?.id ?? "");
+  const [barberId, setBarberId] = useState(defaultBarberId);
   const [date, setDate] = useState(data.date);
+  const [durationMin, setDurationMin] = useState(data.defaultDurationMin);
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -541,9 +750,45 @@ function CreateDialog({
     ? data.barbers.filter((b) => b.active)
     : data.barbers.filter((b) => b.id === data.barberScopeId);
 
+  useEffect(() => {
+    if (!open) return;
+    setTime("");
+    setDate(data.date);
+    setServiceId("");
+    setBarberId(defaultBarberId);
+    setDurationMin(data.defaultDurationMin);
+  }, [open, data.date, data.defaultDurationMin, defaultBarberId]);
+
+  const {
+    slots,
+    loading: slotsLoading,
+    error: slotsError,
+  } = useAgendaSlots({
+    enabled: open,
+    barberId,
+    date,
+    durationMin,
+    includeTime: time || undefined,
+  });
+  const slotValid = !!time && slots.some((s) => formatTime24(s.startsAt) === time);
+
+  function handleServiceChange(id: string) {
+    setServiceId(id);
+    const svc = data.services.find((s) => s.id === id);
+    if (svc) setDurationMin(svc.durationMin);
+  }
+
   async function submit() {
-    if (!serviceId || !barberId || !time) {
-      toast.error("Completá servicio, barbero, fecha y hora");
+    if (!serviceId || !barberId) {
+      toast.error("Completá servicio, barbero y fecha");
+      return;
+    }
+    if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 480) {
+      toast.error("La duración debe estar entre 5 y 480 minutos");
+      return;
+    }
+    if (!time || !slotValid) {
+      toast.error("Elegí un horario disponible");
       return;
     }
     if (newCustomerMode) {
@@ -571,11 +816,13 @@ function CreateDialog({
       barberId,
       date,
       time,
+      durationMin,
       notes: notes || undefined,
     });
     setBusy(false);
     if (r.ok) {
       toast.success("Turno creado");
+      setTime("");
       onDone();
     } else toast.error(r.error ?? "Error");
   }
@@ -630,40 +877,50 @@ function CreateDialog({
               </Select>
             )}
           </div>
-          <div className="space-y-2">
-            <Label>Servicio</Label>
-            <Select value={serviceId} onValueChange={setServiceId}>
-              <SelectTrigger><SelectValue placeholder="Seleccionar servicio" /></SelectTrigger>
-              <SelectContent>
-                {data.services.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>{s.name} ({s.durationMin} min)</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {barbers.length > 0 && (
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Barbero</Label>
-              <Select value={barberId} onValueChange={setBarberId}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Label>Servicio</Label>
+              <Select value={serviceId} onValueChange={handleServiceChange}>
+                <SelectTrigger><SelectValue placeholder="Seleccionar servicio" /></SelectTrigger>
                 <SelectContent>
-                  {barbers.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                  {data.services.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>{s.name} ({s.durationMin} min)</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-          )}
+            {barbers.length > 0 && (
+              <div className="space-y-2">
+                <Label>Barbero</Label>
+                <Select value={barberId} onValueChange={setBarberId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {barbers.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Fecha</Label>
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
-            <div className="space-y-2">
-              <Label>Hora</Label>
-              <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-            </div>
+            <DurationField value={durationMin} onChange={setDurationMin} />
           </div>
+
+          <SlotGrid
+            slots={slots}
+            loading={slotsLoading}
+            error={slotsError}
+            value={time}
+            onChange={setTime}
+          />
+
           <div className="space-y-2">
             <Label>Observaciones</Label>
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -671,7 +928,9 @@ function CreateDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={submit} disabled={busy}>{busy ? <Spinner /> : null} Crear</Button>
+          <Button onClick={submit} disabled={busy || slotsLoading || !slotValid}>
+            {busy ? <Spinner /> : null} Crear
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -689,69 +948,121 @@ function EditDialog({
   onOpenChange: (o: boolean) => void;
   appt: Appt | null;
   data: AgendaData;
-  onSave: (input: { id: string; date: string; time: string; serviceId: string; barberId: string }) => void;
+  onSave: (input: {
+    id: string;
+    date: string;
+    time: string;
+    durationMin: number;
+    serviceId: string;
+    barberId: string;
+  }) => void;
 }) {
   const [serviceId, setServiceId] = useState("");
   const [barberId, setBarberId] = useState("");
   const [date, setDate] = useState("");
+  const [durationMin, setDurationMin] = useState(30);
   const [time, setTime] = useState("");
 
   useEffect(() => {
     if (appt) {
       setServiceId(appt.serviceId);
       setBarberId(appt.barberId);
-      setDate(appt.startsAt.slice(0, 10));
-      setTime(formatTime(appt.startsAt));
+      setDate(toDateKey(new Date(appt.startsAt)));
+      setDurationMin(appt.durationMin);
+      setTime(formatTime24(appt.startsAt));
     }
   }, [appt]);
 
+  const {
+    slots,
+    loading: slotsLoading,
+    error: slotsError,
+  } = useAgendaSlots({
+    enabled: open && !!appt,
+    barberId,
+    date,
+    durationMin,
+    excludeId: appt?.id,
+    includeTime: time || undefined,
+  });
+  const slotValid = !!time && slots.some((s) => formatTime24(s.startsAt) === time);
+
   if (!appt) return null;
+
+  function handleServiceChange(id: string) {
+    setServiceId(id);
+    const svc = data.services.find((s) => s.id === id);
+    if (svc) setDurationMin(svc.durationMin);
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Editar turno</DialogTitle>
-          <DialogDescription>Cambiar fecha, hora, servicio o barbero.</DialogDescription>
+          <DialogDescription>
+            Cambiar fecha, hora, duración, servicio o barbero.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>Servicio</Label>
-            <Select value={serviceId} onValueChange={setServiceId}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {data.services.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {data.isAdmin && (
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Barbero</Label>
-              <Select value={barberId} onValueChange={setBarberId}>
+              <Label>Servicio</Label>
+              <Select value={serviceId} onValueChange={handleServiceChange}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {data.barbers.map((b) => (
-                    <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                  {data.services.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-          )}
+            {data.isAdmin && (
+              <div className="space-y-2">
+                <Label>Barbero</Label>
+                <Select value={barberId} onValueChange={setBarberId}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {data.barbers.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Fecha</Label>
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
-            <div className="space-y-2">
-              <Label>Hora</Label>
-              <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
-            </div>
+            <DurationField value={durationMin} onChange={setDurationMin} />
           </div>
+
+          <SlotGrid
+            slots={slots}
+            loading={slotsLoading}
+            error={slotsError}
+            value={time}
+            onChange={setTime}
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={() => onSave({ id: appt.id, date, time, serviceId, barberId })}>
+          <Button
+            disabled={slotsLoading || !slotValid}
+            onClick={() =>
+              onSave({
+                id: appt.id,
+                date,
+                time,
+                durationMin,
+                serviceId,
+                barberId,
+              })
+            }
+          >
             Guardar
           </Button>
         </DialogFooter>

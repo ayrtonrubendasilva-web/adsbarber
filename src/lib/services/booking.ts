@@ -6,7 +6,106 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
+import { toDateKey } from "@/lib/utils";
 import { logAudit } from "./audit";
+
+const MIN_DURATION = 5;
+const MAX_DURATION = 480;
+
+function assertValidDuration(durationMin: number) {
+  if (
+    !Number.isInteger(durationMin) ||
+    durationMin < MIN_DURATION ||
+    durationMin > MAX_DURATION
+  ) {
+    throw new AppError(
+      `La duración debe estar entre ${MIN_DURATION} y ${MAX_DURATION} minutos.`,
+      400,
+    );
+  }
+}
+
+/**
+ * Valida que [startsAt, endsAt) esté dentro del horario laboral del barbero,
+ * fuera del descanso y sin superponerse con bloqueos o días no laborables.
+ */
+async function assertWithinSchedule(
+  tx: Prisma.TransactionClient,
+  params: {
+    tenantId: string;
+    barberId: string;
+    startsAt: Date;
+    endsAt: Date;
+  },
+) {
+  const day = params.startsAt.getDay();
+  const specific = await tx.workingHours.findFirst({
+    where: {
+      tenantId: params.tenantId,
+      barberId: params.barberId,
+      dayOfWeek: day,
+    },
+  });
+  const general = await tx.workingHours.findFirst({
+    where: { tenantId: params.tenantId, barberId: null, dayOfWeek: day },
+  });
+  const wh = specific ?? general;
+  if (!wh) {
+    throw new AppError(
+      "El barbero no trabaja ese día según los horarios configurados.",
+      400,
+    );
+  }
+
+  const startMinutes =
+    params.startsAt.getHours() * 60 + params.startsAt.getMinutes();
+  const endMinutes =
+    startMinutes +
+    Math.round(
+      (params.endsAt.getTime() - params.startsAt.getTime()) / 60000,
+    );
+
+  if (startMinutes < wh.openMinutes || endMinutes > wh.closeMinutes) {
+    throw new AppError(
+      "El turno queda fuera del horario de atención para esa duración.",
+      400,
+    );
+  }
+
+  if (
+    wh.breakStartMinutes != null &&
+    wh.breakEndMinutes != null &&
+    endMinutes > wh.breakStartMinutes &&
+    startMinutes < wh.breakEndMinutes
+  ) {
+    throw new AppError("El turno se superpone con el descanso del barbero.", 400);
+  }
+
+  const blocks = await tx.scheduleBlock.findMany({
+    where: {
+      tenantId: params.tenantId,
+      date: toDateKey(params.startsAt),
+      OR: [{ barberId: params.barberId }, { barberId: null }],
+    },
+  });
+  if (blocks.some((b) => b.type !== "BLOCK")) {
+    throw new AppError("Ese día está bloqueado (feriado o vacaciones).", 400);
+  }
+  const inBlock = blocks.some(
+    (b) =>
+      b.type === "BLOCK" &&
+      b.startMinutes != null &&
+      b.endMinutes != null &&
+      endMinutes > b.startMinutes &&
+      startMinutes < b.endMinutes,
+  );
+  if (inBlock) {
+    throw new AppError(
+      "El turno se superpone con un bloqueo horario configurado.",
+      400,
+    );
+  }
+}
 
 /** Detecta errores de serialización de Prisma (conflicto bajo concurrencia). */
 function isP2034(e: unknown): boolean {
@@ -28,7 +127,7 @@ async function withSerializableRetry<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Verifica que no exista superposición para un barbero (estado activo). */
+/** Verifica que no exista superposición para un barbero (respetando el gap configurado). */
 async function assertNoOverlap(
   tx: Prisma.TransactionClient,
   params: {
@@ -39,18 +138,27 @@ async function assertNoOverlap(
     excludeId?: string;
   },
 ) {
+  const settings = await tx.tenantSettings.findUnique({
+    where: { tenantId: params.tenantId },
+    select: { slotGapMin: true },
+  });
+  const gapMs = (settings?.slotGapMin ?? 0) * 60000;
+
   const overlap = await tx.appointment.findFirst({
     where: {
       tenantId: params.tenantId,
       barberId: params.barberId,
       status: { notIn: ["CANCELLED", "NO_SHOW"] },
-      startsAt: { lt: params.endsAt },
-      endsAt: { gt: params.startsAt },
+      startsAt: { lt: new Date(params.endsAt.getTime() + gapMs) },
+      endsAt: { gt: new Date(params.startsAt.getTime() - gapMs) },
       ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
     },
   });
   if (overlap) {
-    throw new AppError("El horario ya no está disponible para ese barbero.", 409);
+    throw new AppError(
+      "El turno se superpone con otro turno agendado para ese barbero.",
+      409,
+    );
   }
 }
 
@@ -60,6 +168,8 @@ export async function createAppointment(input: {
   serviceId: string;
   barberId: string;
   startsAt: Date;
+  /** Duración específica de este turno; si se omite usa la del servicio. */
+  durationMin?: number;
   source: AppointmentSource;
   notes?: string;
   autoConfirm?: boolean;
@@ -92,7 +202,9 @@ export async function createAppointment(input: {
   });
   if (!customer) throw new AppError("Cliente no encontrado.", 404);
 
-  const endsAt = new Date(input.startsAt.getTime() + service.durationMin * 60000);
+  const durationMin = input.durationMin ?? service.durationMin;
+  assertValidDuration(durationMin);
+  const endsAt = new Date(input.startsAt.getTime() + durationMin * 60000);
   const status: AppointmentStatus =
     input.source === "PUBLIC"
       ? input.autoConfirm
@@ -103,6 +215,12 @@ export async function createAppointment(input: {
   const appointment = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        await assertWithinSchedule(tx, {
+          tenantId: input.tenantId,
+          barberId: input.barberId,
+          startsAt: input.startsAt,
+          endsAt,
+        });
         await assertNoOverlap(tx, {
           tenantId: input.tenantId,
           barberId: input.barberId,
@@ -118,7 +236,7 @@ export async function createAppointment(input: {
             startsAt: input.startsAt,
             endsAt,
             price: service.price,
-            durationMin: service.durationMin,
+            durationMin,
             status,
             source: input.source,
             notes: input.notes,
@@ -135,7 +253,7 @@ export async function createAppointment(input: {
     action: "appointment.create",
     entity: "Appointment",
     entityId: appointment.id,
-    detail: { barberId: input.barberId, serviceId: input.serviceId },
+    detail: { barberId: input.barberId, serviceId: input.serviceId, durationMin },
   });
 
   return appointment;
@@ -147,6 +265,8 @@ export async function rescheduleAppointment(input: {
   startsAt?: Date;
   serviceId?: string;
   barberId?: string;
+  /** Nueva duración del turno; si se omite conserva la actual (o la del servicio si cambió). */
+  durationMin?: number;
   notes?: string;
   userId?: string;
 }): Promise<Appointment> {
@@ -187,11 +307,21 @@ export async function rescheduleAppointment(input: {
     }
   }
 
-  const endsAt = new Date(startsAt.getTime() + service.durationMin * 60000);
+  const serviceChanged = serviceId !== appt.serviceId;
+  const durationMin =
+    input.durationMin ?? (serviceChanged ? service.durationMin : appt.durationMin);
+  assertValidDuration(durationMin);
+  const endsAt = new Date(startsAt.getTime() + durationMin * 60000);
 
   const updated = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        await assertWithinSchedule(tx, {
+          tenantId: input.tenantId,
+          barberId,
+          startsAt,
+          endsAt,
+        });
         await assertNoOverlap(tx, {
           tenantId: input.tenantId,
           barberId,
@@ -206,8 +336,8 @@ export async function rescheduleAppointment(input: {
             endsAt,
             serviceId,
             barberId,
-            durationMin: service.durationMin,
-            price: service.price,
+            durationMin,
+            price: serviceChanged ? service.price : appt.price,
             ...(input.notes !== undefined ? { notes: input.notes } : {}),
           },
         });

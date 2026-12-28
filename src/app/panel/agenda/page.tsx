@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireTenantUser } from "@/lib/access";
+import { getTenantSettings } from "@/lib/services/settings";
 import { toDateKey, parseDateKey, toNumber } from "@/lib/utils";
 import { AgendaClient } from "./agenda-client";
 
@@ -43,7 +44,7 @@ export default async function AgendaPage({
     barberScopeId = barber?.id ?? null;
   }
 
-  const [appointments, barbers, services, customers] = await Promise.all([
+  const [appointments, barbers, services, customers, settings] = await Promise.all([
     prisma.appointment.findMany({
       where: {
         tenantId,
@@ -71,6 +72,7 @@ export default async function AgendaPage({
       orderBy: { lastName: "asc" },
       take: 500,
     }),
+    getTenantSettings(tenantId),
   ]);
 
   const data = {
@@ -79,6 +81,7 @@ export default async function AgendaPage({
     modality: tenant.modality,
     isAdmin: user.role === "ADMIN",
     barberScopeId,
+    defaultDurationMin: settings.slotDurationMin,
     appointments: appointments.map((a) => ({
       id: a.id,
       customerId: a.customerId,

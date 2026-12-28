@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SimpleBar } from "@/components/charts";
 import { APPOINTMENT_STATUS, APPOINTMENT_STATUS_BADGE } from "@/lib/constants";
-import { formatCurrency, formatTime, toDateKey } from "@/lib/utils";
+import { formatCurrency, formatTime24, toDateKey } from "@/lib/utils";
 
 const DAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
@@ -208,7 +208,7 @@ export default async function PanelDashboard() {
                         {a.customer.name} {a.customer.lastName}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {formatTime(a.startsAt)} · {a.service.name} ·{" "}
+                        {formatTime24(a.startsAt)} · {a.service.name} ·{" "}
                         {a.barber?.user?.name ?? "Barbero"}
                       </div>
                     </div>

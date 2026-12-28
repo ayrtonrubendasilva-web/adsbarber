@@ -13,7 +13,14 @@ import {
   setAppointmentStatus,
 } from "@/lib/services/booking";
 import { completeAppointment } from "@/lib/services/cuts";
-import { appointmentCreateSchema, type AppointmentCreateInput } from "@/lib/validations";
+import { getAgendaSlots } from "@/lib/services/availability";
+import {
+  agendaSlotsSchema,
+  appointmentCreateSchema,
+  appointmentRescheduleSchema,
+  type AppointmentCreateInput,
+  type AppointmentRescheduleInput,
+} from "@/lib/validations";
 import { parseDateKey } from "@/lib/utils";
 import type { AppointmentStatus } from "@prisma/client";
 
@@ -67,6 +74,7 @@ export async function createAppointmentAction(
       serviceId: d.serviceId,
       barberId,
       startsAt,
+      durationMin: d.durationMin,
       source: "MANUAL",
       notes: d.notes,
       userId: user.id,
@@ -75,38 +83,98 @@ export async function createAppointmentAction(
   });
 }
 
-export async function rescheduleAppointmentAction(input: {
-  id: string;
-  date?: string;
-  time?: string;
-  serviceId?: string;
-  barberId?: string;
-  notes?: string;
-}): Promise<ActionResult> {
+export async function rescheduleAppointmentAction(
+  input: AppointmentRescheduleInput,
+): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
-    await assertBarberOwnsAppointment(user, input.id);
+    const parsed = appointmentRescheduleSchema.safeParse(input);
+    if (!parsed.success)
+      throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
+    const d = parsed.data;
+
+    await assertBarberOwnsAppointment(user, d.id);
 
     // Un barbero no puede reasignar el turno a otro barbero.
     const ownBarberId = await getBarberIdForUser(user);
-    const barberId = ownBarberId ?? input.barberId;
+    const barberId = ownBarberId ?? d.barberId;
 
     let startsAt: Date | undefined;
-    if (input.date && input.time) {
-      const [h, m] = input.time.split(":").map(Number);
-      startsAt = parseDateKey(input.date);
+    if (d.date && d.time) {
+      const [h, m] = d.time.split(":").map(Number);
+      startsAt = parseDateKey(d.date);
       startsAt.setHours(h, m, 0, 0);
     }
     await rescheduleAppointment({
       tenantId: user.tenantId!,
-      appointmentId: input.id,
+      appointmentId: d.id,
       startsAt,
-      serviceId: input.serviceId,
+      serviceId: d.serviceId,
       barberId,
-      notes: input.notes,
+      durationMin: d.durationMin,
+      notes: d.notes,
       userId: user.id,
     });
     return {};
+  });
+}
+
+/** Horarios disponibles para el alta/edición de un turno (según horarios y duración). */
+export async function getAgendaSlotsAction(input: {
+  barberId: string;
+  date: string;
+  durationMin: number;
+  excludeAppointmentId?: string;
+  includeTime?: string;
+}): Promise<ActionResult<{ slots: { startsAt: string; endsAt: string }[] }>> {
+  return run(async () => {
+    const user = await requireTenantActionUser();
+    // Un barbero solo consulta su propia disponibilidad.
+    const ownBarberId = await getBarberIdForUser(user);
+    const parsed = agendaSlotsSchema.safeParse({
+      ...input,
+      barberId: ownBarberId ?? input.barberId,
+    });
+    if (!parsed.success)
+      throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
+    const d = parsed.data;
+    const barberId = d.barberId;
+
+    const barber = await prisma.barber.findFirst({
+      where: { id: barberId, tenantId: user.tenantId!, active: true },
+    });
+    if (!barber) throw new AppError("Barbero no disponible.", 404);
+
+    let excludeId: string | undefined;
+    if (d.excludeAppointmentId) {
+      const existing = await prisma.appointment.findFirst({
+        where: { id: d.excludeAppointmentId, tenantId: user.tenantId! },
+        select: { id: true },
+      });
+      excludeId = existing?.id;
+    }
+
+    let includeMinutes: number | undefined;
+    if (d.includeTime) {
+      const [h, m] = d.includeTime.split(":").map(Number);
+      includeMinutes = h * 60 + m;
+    }
+
+    const slots = await getAgendaSlots({
+      tenantId: user.tenantId!,
+      barberId,
+      date: parseDateKey(d.date),
+      durationMin: d.durationMin,
+      excludeAppointmentId: excludeId,
+      includeMinutes,
+    });
+
+    return {
+      slots: slots.map((s) => ({
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+      })),
+    };
   });
 }
 
