@@ -1418,9 +1418,14 @@ function BookDialog({
                 </div>
               </div>
             </div>
-            {!stepMinValid && (
+            {!stepMinValid ? (
               <p className="text-xs text-destructive">
                 Ingresá un valor entre 5 y 480 minutos.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Los horarios se calculan cada {stepMin} min. Si hay un turno agendado,
+                el siguiente horario se cuenta desde que termina.
               </p>
             )}
 

@@ -194,10 +194,12 @@ async function main() {
     durationMin: 30,
   });
   check(
-    "tablero día: oculta bloques ocupados (9:00 y 9:30) y mantiene 10:00",
-    !slotAt(daySlotsAfter, 9 * 60) &&
+    "tablero día: oculta ocupados (8:00, 9:00, 9:30) y sigue 30 min después del fin (10:30)",
+    !slotAt(daySlotsAfter, 8 * 60) &&
+      !slotAt(daySlotsAfter, 9 * 60) &&
       !slotAt(daySlotsAfter, 9 * 60 + 30) &&
-      !!slotAt(daySlotsAfter, 10 * 60),
+      !slotAt(daySlotsAfter, 10 * 60) &&
+      !!slotAt(daySlotsAfter, 10 * 60 + 30),
   );
 
   let overlapRejected = false;
@@ -374,6 +376,49 @@ async function main() {
     "panel: permite editar un turno pasado sin cambiarle el horario",
     keptPast.durationMin === 45 &&
       keptPast.endsAt.getTime() === yesterday.getTime() + 45 * 60000,
+  );
+
+  // 7e. "Calcular cada X min" en flujo: turno de 40 min a las 9:00 (termina
+  //     9:40) con paso 60 → el próximo horario se cuenta desde el fin: 10:40.
+  const flowDate = new Date(testDate);
+  flowDate.setDate(flowDate.getDate() + 1);
+  flowDate.setHours(12, 0, 0, 0);
+  await prisma.workingHours.create({
+    data: {
+      tenantId: tenant.id,
+      dayOfWeek: flowDate.getDay(),
+      openMinutes: 9 * 60,
+      closeMinutes: 18 * 60,
+    },
+  });
+  const flow900 = new Date(flowDate);
+  flow900.setHours(9, 0, 0, 0);
+  await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: flow900,
+    durationMin: 40,
+    source: "MANUAL",
+    userId: admin.id,
+  });
+  const flowSlots = await getDayFreeSlots({
+    tenantId: tenant.id,
+    date: flowDate,
+    durationMin: 60,
+  });
+  check(
+    "calcular cada 60: turno 9:00–9:40 → próximo horario 10:40 (no 10:00)",
+    !!slotAt(flowSlots, 10 * 60 + 40) &&
+      !!slotAt(flowSlots, 11 * 60 + 40) &&
+      !slotAt(flowSlots, 9 * 60) &&
+      !slotAt(flowSlots, 10 * 60) &&
+      !slotAt(flowSlots, 11 * 60),
+    flowSlots.map(
+      (s) =>
+        `${s.startsAt.getHours()}:${String(s.startsAt.getMinutes()).padStart(2, "0")}`,
+    ),
   );
 
   // 8. Finalizar turno → 1 sello
