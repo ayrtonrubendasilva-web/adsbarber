@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { QrSection } from "@/components/qr-section";
 
 type TenantData = {
   name: string;
@@ -77,6 +78,8 @@ export function SettingsClient({
   workingHours,
   blocks,
   barbers,
+  fidelityUrl,
+  bookingUrl,
 }: {
   tenant: TenantData;
   settings: SettingsData;
@@ -84,6 +87,8 @@ export function SettingsClient({
   workingHours: WH[];
   blocks: Block[];
   barbers: { id: string; name: string }[];
+  fidelityUrl: string;
+  bookingUrl: string;
 }) {
   const router = useRouter();
 
@@ -100,6 +105,7 @@ export function SettingsClient({
         <TabsTrigger value="hours">Horarios</TabsTrigger>
         <TabsTrigger value="blocks">Bloqueos</TabsTrigger>
         <TabsTrigger value="loyalty">Fidelización</TabsTrigger>
+        <TabsTrigger value="qr">QR</TabsTrigger>
       </TabsList>
 
       <TabsContent value="identity">
@@ -129,6 +135,9 @@ export function SettingsClient({
       </TabsContent>
       <TabsContent value="loyalty">
         <LoyaltySection settings={settings} onDone={() => router.refresh()} />
+      </TabsContent>
+      <TabsContent value="qr">
+        <QrSection fidelityUrl={fidelityUrl} bookingUrl={bookingUrl} />
       </TabsContent>
     </Tabs>
   );

@@ -9,6 +9,10 @@ export default async function ConfigPage() {
   const { tenant } = await requireTenantUser();
   const settings = await getTenantSettings(tenant.id);
 
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const fidelityUrl = `${base}/b/${tenant.slug}/fidelizacion`;
+  const bookingUrl = `${base}/b/${tenant.slug}/turnos`;
+
   const [workingHours, blocks, barbers] = await Promise.all([
     prisma.workingHours.findMany({
       where: { tenantId: tenant.id },
@@ -56,6 +60,8 @@ export default async function ConfigPage() {
           id: b.id,
           name: b.user ? `${b.user.name} ${b.user.lastName}` : `Barbero`,
         }))}
+        fidelityUrl={fidelityUrl}
+        bookingUrl={bookingUrl}
       />
     </div>
   );
