@@ -50,6 +50,7 @@ import {
   completeAppointmentAction,
   getAgendaSlotsAction,
   getDayFreeSlotsAction,
+  checkAppointmentTimeAction,
 } from "@/lib/actions/appointments";
 
 type FreeSlotDto = { startsAt: string; endsAt: string; barberId: string };
@@ -795,6 +796,75 @@ function useAgendaSlots(params: {
   return { slots, loading: active && (loading || checkedKey !== requestKey), error };
 }
 
+/**
+ * Verifica en el servidor que un horario esté libre de superposiciones.
+ * No restringe horario laboral: el panel puede agendar fuera de atención.
+ */
+function useTimeFreeCheck(params: {
+  enabled: boolean;
+  barberId: string;
+  date: string;
+  time: string;
+  durationMin: number;
+  excludeId?: string;
+}) {
+  const { enabled, barberId, date, time, durationMin, excludeId } = params;
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [checkedKey, setCheckedKey] = useState("");
+
+  const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const validDuration =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+  const active = enabled && !!barberId && !!date && validTime && validDuration;
+  const requestKey = `${enabled}|${barberId}|${date}|${time}|${durationMin}|${excludeId ?? ""}`;
+
+  useEffect(() => {
+    if (!active) {
+      setAvailable(null);
+      setLoading(false);
+      setError(null);
+      setCheckedKey(requestKey);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const timer = setTimeout(async () => {
+      const r = await checkAppointmentTimeAction({
+        barberId,
+        date,
+        time,
+        durationMin,
+        excludeAppointmentId: excludeId,
+      });
+      if (cancelled) return;
+      setLoading(false);
+      setCheckedKey(requestKey);
+      if (r.ok && r.data) {
+        setAvailable(r.data.available);
+      } else {
+        setAvailable(null);
+        setError(r.ok ? "No se pudo verificar el horario." : r.error);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [active, barberId, date, time, durationMin, excludeId, requestKey]);
+
+  const pending = active && (loading || checkedKey !== requestKey);
+  return {
+    available: active ? available : null,
+    loading: pending,
+    error: active ? error : null,
+  };
+}
+
 /** Selector de duración del turno en minutos (input + atajos). */
 function DurationField({
   value,
@@ -840,7 +910,7 @@ function DurationField({
   );
 }
 
-/** Tarjetas de horarios disponibles para el turno. */
+/** Tarjetas de horarios sugeridos (dentro del horario de atención). */
 function SlotGrid({
   slots,
   loading,
@@ -854,9 +924,6 @@ function SlotGrid({
   value: string;
   onChange: (time: string) => void;
 }) {
-  const selectedAvailable =
-    !!value && slots.some((s) => formatTime24(s.startsAt) === value);
-
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -878,7 +945,8 @@ function SlotGrid({
         </div>
       ) : slots.length === 0 ? (
         <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
-          No hay horarios disponibles para esa fecha, duración y barbero.
+          No hay horarios dentro del horario de atención para esa fecha, duración y
+          barbero. Podés elegir otra hora manualmente.
         </div>
       ) : (
         <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4">
@@ -908,13 +976,6 @@ function SlotGrid({
             );
           })}
         </div>
-      )}
-
-      {value && !loading && !error && !selectedAvailable && (
-        <p className="text-xs text-destructive">
-          El horario {value} no está disponible con esta duración (se superpone con
-          otro turno o queda fuera del horario de atención). Elegí otro.
-        </p>
       )}
     </div>
   );
@@ -1007,20 +1068,31 @@ function MiniCalendar({
           const key = toDateKey(d);
           const isSelected = key === selected;
           const isToday = key === todayKey;
+          const isPast = key < todayKey;
           return (
             <div key={key} className="flex justify-center">
               <button
                 type="button"
+                disabled={isPast}
+                aria-disabled={isPast}
                 aria-pressed={isSelected}
-                aria-label={capitalizeFirst(formatLongDate(key))}
-                onClick={() => onSelect(key)}
+                aria-label={
+                  isPast
+                    ? `${capitalizeFirst(formatLongDate(key))} (día pasado, no disponible)`
+                    : capitalizeFirst(formatLongDate(key))
+                }
+                onClick={() => {
+                  if (!isPast) onSelect(key);
+                }}
                 className={cn(
                   "flex h-9 w-9 items-center justify-center rounded-full text-sm transition-colors",
-                  isSelected
-                    ? "bg-brand font-semibold text-brand-foreground shadow-sm"
-                    : isToday
-                      ? "font-semibold text-brand ring-1 ring-brand hover:bg-brand/10"
-                      : "hover:bg-accent",
+                  isPast
+                    ? "cursor-not-allowed text-muted-foreground/35"
+                    : isSelected
+                      ? "bg-brand font-semibold text-brand-foreground shadow-sm"
+                      : isToday
+                        ? "font-semibold text-brand ring-1 ring-brand hover:bg-brand/10"
+                        : "hover:bg-accent",
                 )}
               >
                 {d.getDate()}
@@ -1147,6 +1219,7 @@ function BookDialog({
   const [date, setDate] = useState("");
   const [barberId, setBarberId] = useState(defaultBarberId);
   const [stepMin, setStepMin] = useState(data.defaultDurationMin);
+  const [customTime, setCustomTime] = useState("");
   const [time, setTime] = useState("");
   const [durationMin, setDurationMin] = useState(data.defaultDurationMin);
   const [customerId, setCustomerId] = useState("");
@@ -1168,6 +1241,7 @@ function BookDialog({
     setBarberId(defaultBarberId);
     setStepMin(data.defaultDurationMin);
     setDurationMin(data.defaultDurationMin);
+    setCustomTime("");
     setTime("");
     setServiceId("");
     setCustomerId("");
@@ -1196,36 +1270,44 @@ function BookDialog({
     version: 0,
   });
 
-  // Paso 2: verifica que el horario elegido siga disponible con la duración final.
+  // Paso 2: verifica que el horario elegido no se superponga con otro turno
+  // (sin restringir horario laboral: el panel puede agendar fuera de atención).
   const {
-    slots: detailSlots,
+    available: timeFree,
     loading: detailLoading,
     error: detailError,
-  } = useAgendaSlots({
-    enabled: open && step === "details" && !!date && !!time && durationValid,
+  } = useTimeFreeCheck({
+    enabled: open && step === "details",
     barberId,
     date,
-    durationMin: durationValid ? durationMin : 0,
-    includeTime: time || undefined,
+    time,
+    durationMin,
   });
-  const slotValid = !!time && detailSlots.some((s) => formatTime24(s.startsAt) === time);
+  const slotValid = !!time && timeFree === true;
 
   const barberName = barbers.find((b) => b.id === barberId)?.name ?? "";
+  const customTimeValid = /^([01]\d|2[0-3]):[0-5]\d$/.test(customTime);
 
   function pickDay(key: string) {
     setDate(key);
+    setCustomTime("");
     setTime("");
   }
 
-  function pickSlot(slot: FreeSlotDto) {
-    setTime(formatTime24(slot.startsAt));
+  function goToDetails(startTime: string) {
+    setTime(startTime);
     const svc = data.services.find((s) => s.id === serviceId);
     setDurationMin(svc ? svc.durationMin : stepMin);
     setStep("details");
   }
 
+  function pickSlot(slot: FreeSlotDto) {
+    goToDetails(formatTime24(slot.startsAt));
+  }
+
   function backToDateTime() {
     if (durationValid) setStepMin(durationMin);
+    setCustomTime("");
     setTime("");
     setStep("datetime");
   }
@@ -1365,6 +1447,28 @@ function BookDialog({
                   error={daySlotsError}
                   onPick={pickSlot}
                 />
+
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5">
+                  <Label htmlFor="book-custom-time" className="text-xs font-medium">
+                    Agendar a otra hora (fuera del horario de atención)
+                  </Label>
+                  <input
+                    id="book-custom-time"
+                    type="time"
+                    value={customTime}
+                    onChange={(e) => setCustomTime(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!customTimeValid}
+                    onClick={() => goToDetails(customTime)}
+                  >
+                    Usar este horario
+                  </Button>
+                </div>
               </div>
             ) : (
               <p className="rounded-lg border border-dashed p-3 text-center text-sm text-muted-foreground">
@@ -1508,8 +1612,8 @@ function BookDialog({
             ) : !slotValid ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                 <span>
-                  El horario {time} no está disponible para {durationMin} min (se superpone
-                  con otro turno o queda fuera del horario de atención).
+                  El horario {time} se superpone con otro turno agendado para ese barbero
+                  (con esta duración de {durationMin} min). Elegí otro horario.
                 </span>
                 <Button type="button" size="sm" variant="outline" onClick={backToDateTime}>
                   <ArrowLeft className="h-3.5 w-3.5" /> Elegir otro horario
@@ -1585,7 +1689,37 @@ function EditDialog({
     excludeId: appt?.id,
     includeTime: time || undefined,
   });
-  const slotValid = !!time && slots.some((s) => formatTime24(s.startsAt) === time);
+  // El panel puede agendar fuera del horario de atención: solo importa que no
+  // se superponga con otro turno del barbero.
+  const {
+    available: timeFree,
+    loading: checkLoading,
+    error: checkError,
+  } = useTimeFreeCheck({
+    enabled: open && !!appt,
+    barberId,
+    date,
+    time,
+    durationMin,
+    excludeId: appt?.id,
+  });
+  const durationValid =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+  const timeValid = !!time && timeFree === true;
+
+  const todayKey = toDateKey(new Date());
+  const originalDateKey = appt ? toDateKey(new Date(appt.startsAt)) : "";
+  const originalTime = appt ? formatTime24(appt.startsAt) : "";
+  const dateMin =
+    originalDateKey && originalDateKey < todayKey ? originalDateKey : todayKey;
+  // No se puede reubicar el turno en una fecha u hora que ya pasó (sí editarlo
+  // sin cambiarle el horario).
+  const pastMoveBlocked =
+    !!date &&
+    ((date < todayKey && date !== originalDateKey) ||
+      (originalDateKey < todayKey &&
+        date === originalDateKey &&
+        time !== originalTime));
 
   if (!appt) return null;
 
@@ -1635,10 +1769,29 @@ function EditDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Fecha</Label>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <Input
+                type="date"
+                value={date}
+                min={dateMin}
+                onChange={(e) => setDate(e.target.value)}
+              />
             </div>
-            <DurationField value={durationMin} onChange={setDurationMin} />
+            <div className="space-y-2">
+              <Label htmlFor="edit-time">Hora</Label>
+              <Input
+                id="edit-time"
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="h-9 w-36"
+              />
+              <p className="text-xs text-muted-foreground">
+                Podés agendar fuera del horario de atención.
+              </p>
+            </div>
           </div>
+
+          <DurationField value={durationMin} onChange={setDurationMin} />
 
           <SlotGrid
             slots={slots}
@@ -1647,11 +1800,34 @@ function EditDialog({
             value={time}
             onChange={setTime}
           />
+
+          {!durationValid ? (
+            <p className="text-xs text-destructive">
+              La duración debe estar entre 5 y 480 minutos.
+            </p>
+          ) : pastMoveBlocked ? (
+            <p className="text-xs text-destructive">
+              No se puede reubicar el turno en una fecha u hora que ya pasó.
+            </p>
+          ) : checkLoading ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Spinner /> Verificando disponibilidad...
+            </div>
+          ) : checkError ? (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {checkError}
+            </div>
+          ) : timeFree === false ? (
+            <p className="text-xs text-destructive">
+              El horario {time} se superpone con otro turno agendado para ese barbero.
+              Elegí otro.
+            </p>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <Button
-            disabled={slotsLoading || !slotValid}
+            disabled={checkLoading || !durationValid || !timeValid || pastMoveBlocked}
             onClick={() =>
               onSave({
                 id: appt.id,

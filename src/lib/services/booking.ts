@@ -28,6 +28,8 @@ function assertValidDuration(durationMin: number) {
 /**
  * Valida que [startsAt, endsAt) esté dentro del horario laboral del barbero,
  * fuera del descanso y sin superponerse con bloqueos o días no laborables.
+ * Solo se aplica a reservas hechas por el cliente (`source: "PUBLIC"`): el panel
+ * (admin/barbero) puede agendar manualmente fuera del horario de atención.
  */
 async function assertWithinSchedule(
   tx: Prisma.TransactionClient,
@@ -204,6 +206,14 @@ export async function createAppointment(input: {
 
   const durationMin = input.durationMin ?? service.durationMin;
   assertValidDuration(durationMin);
+
+  // No se pueden agendar turnos en días que ya pasaron (hoy sí se permite).
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (input.startsAt < startOfToday) {
+    throw new AppError("No se pueden agendar turnos en fechas pasadas.", 400);
+  }
+
   const endsAt = new Date(input.startsAt.getTime() + durationMin * 60000);
   const status: AppointmentStatus =
     input.source === "PUBLIC"
@@ -215,12 +225,16 @@ export async function createAppointment(input: {
   const appointment = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        await assertWithinSchedule(tx, {
-          tenantId: input.tenantId,
-          barberId: input.barberId,
-          startsAt: input.startsAt,
-          endsAt,
-        });
+        // Los clientes que reservan solos deben respetar el horario de atención;
+        // el panel (admin/barbero) puede agendar fuera de ese horario.
+        if (input.source === "PUBLIC") {
+          await assertWithinSchedule(tx, {
+            tenantId: input.tenantId,
+            barberId: input.barberId,
+            startsAt: input.startsAt,
+            endsAt,
+          });
+        }
         await assertNoOverlap(tx, {
           tenantId: input.tenantId,
           barberId: input.barberId,
@@ -311,17 +325,25 @@ export async function rescheduleAppointment(input: {
   const durationMin =
     input.durationMin ?? (serviceChanged ? service.durationMin : appt.durationMin);
   assertValidDuration(durationMin);
+
+  // Se puede editar un turno pasado sin moverlo de fecha/hora, pero no reubicarlo
+  // en una fecha u hora que ya pasó.
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (
+    startsAt.getTime() !== appt.startsAt.getTime() &&
+    startsAt < startOfToday
+  ) {
+    throw new AppError("No se pueden agendar turnos en fechas pasadas.", 400);
+  }
+
   const endsAt = new Date(startsAt.getTime() + durationMin * 60000);
 
   const updated = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        await assertWithinSchedule(tx, {
-          tenantId: input.tenantId,
-          barberId,
-          startsAt,
-          endsAt,
-        });
+        // Reasignación desde el panel (admin/barbero): puede quedar fuera del
+        // horario de atención, pero nunca superponerse con otro turno.
         await assertNoOverlap(tx, {
           tenantId: input.tenantId,
           barberId,

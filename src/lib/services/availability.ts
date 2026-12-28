@@ -284,6 +284,40 @@ export async function getDayFreeSlots(params: {
   );
 }
 
+/**
+ * Verifica que el barbero esté libre en ese horario: solo controla superposición
+ * con turnos activos (respetando el tiempo entre turnos). No aplica horario
+ * laboral, descanso ni bloqueos: el panel puede agendar fuera de atención.
+ */
+export async function isBarberFree(params: {
+  tenantId: string;
+  barberId: string;
+  startsAt: Date;
+  durationMin: number;
+  excludeAppointmentId?: string;
+}): Promise<boolean> {
+  const settings = await getTenantSettings(params.tenantId);
+  const endsAt = new Date(
+    params.startsAt.getTime() + params.durationMin * 60000,
+  );
+  const gapMs = settings.slotGapMin * 60000;
+
+  const overlap = await prisma.appointment.findFirst({
+    where: {
+      tenantId: params.tenantId,
+      barberId: params.barberId,
+      status: { notIn: ["CANCELLED", "NO_SHOW"] },
+      startsAt: { lt: new Date(endsAt.getTime() + gapMs) },
+      endsAt: { gt: new Date(params.startsAt.getTime() - gapMs) },
+      ...(params.excludeAppointmentId
+        ? { id: { not: params.excludeAppointmentId } }
+        : {}),
+    },
+    select: { id: true },
+  });
+  return !overlap;
+}
+
 /** Determina qué barbero atiende un horario (para reservas "cualquier barbero"). */
 export async function findBarberForSlot(
   tenantId: string,

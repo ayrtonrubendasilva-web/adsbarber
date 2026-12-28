@@ -145,6 +145,10 @@ const durationField = z.coerce
   .min(5, "La duración mínima es 5 minutos")
   .max(480, "La duración máxima es 480 minutos");
 
+const clockTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida");
+
 export const appointmentCreateSchema = z
   .object({
     customerId: z.string().optional(),
@@ -152,7 +156,7 @@ export const appointmentCreateSchema = z
     serviceId: z.string().min(1),
     barberId: z.string().min(1),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    time: z.string().regex(/^\d{2}:\d{2}$/),
+    time: clockTime,
     durationMin: durationField.optional(),
     notes: z.string().trim().max(500).optional(),
   })
@@ -166,7 +170,7 @@ export type AppointmentCreateInput = z.infer<typeof appointmentCreateSchema>;
 export const appointmentRescheduleSchema = z.object({
   id: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  time: clockTime.optional(),
   durationMin: durationField.optional(),
   serviceId: z.string().optional(),
   barberId: z.string().optional(),
@@ -187,6 +191,14 @@ export const dayFreeSlotsSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   durationMin: durationField,
   barberId: z.string().optional(),
+});
+
+export const manualSlotCheckSchema = z.object({
+  barberId: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  time: clockTime,
+  durationMin: durationField,
+  excludeAppointmentId: z.string().optional(),
 });
 
 // ── Configuración ────────────────────────────────────────────

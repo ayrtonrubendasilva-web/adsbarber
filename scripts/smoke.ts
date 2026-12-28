@@ -8,6 +8,7 @@ import {
   findBarberForSlot,
   getAgendaSlots,
   getDayFreeSlots,
+  isBarberFree,
 } from "../src/lib/services/availability";
 import { ensureTenantSettings } from "../src/lib/services/settings";
 
@@ -239,22 +240,141 @@ async function main() {
   }
   check("rechaza extender duración si se superpone con otro turno", extendRejected);
 
-  let outOfHoursRejected = false;
+  // 7c. Panel (admin/barbero) puede agendar fuera del horario de atención;
+  //     la reserva de clientes (PUBLIC) debe respetarlo.
+  const afterClose = new Date(testDate);
+  afterClose.setHours(20, 30, 0, 0);
+  const offHours = await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: afterClose,
+    durationMin: 60,
+    source: "MANUAL",
+    userId: admin.id,
+  });
+  check(
+    "panel: permite agendar fuera del horario de atención (20:30)",
+    offHours.startsAt.getTime() === afterClose.getTime() &&
+      offHours.endsAt.getTime() === afterClose.getTime() + 60 * 60000,
+  );
+
+  const at1830 = new Date(testDate);
+  at1830.setHours(18, 30, 0, 0);
+  const freeAt1830 = await isBarberFree({
+    tenantId: tenant.id,
+    barberId: barber.id,
+    startsAt: at1830,
+    durationMin: 30,
+  });
+  const busyAtOffHours = await isBarberFree({
+    tenantId: tenant.id,
+    barberId: barber.id,
+    startsAt: afterClose,
+    durationMin: 30,
+  });
+  check(
+    "isBarberFree: libre en horario libre y ocupado si se superpone",
+    freeAt1830 && !busyAtOffHours,
+  );
+
+  let publicOffHoursRejected = false;
   try {
     await createAppointment({
       tenantId: tenant.id,
       customerId: customer.id,
       serviceId: corte.id,
       barberId: barber.id,
-      startsAt: new Date(slot900.startsAt.getTime() + 11 * 3600 * 1000 - 15 * 60000),
-      durationMin: 60,
+      startsAt: afterClose,
+      durationMin: 30,
+      source: "PUBLIC",
+      autoConfirm: true,
+    });
+  } catch {
+    publicOffHoursRejected = true;
+  }
+  check(
+    "cliente (PUBLIC): rechaza turno fuera del horario de atención",
+    publicOffHoursRejected,
+  );
+
+  const at1700 = new Date(testDate);
+  at1700.setHours(17, 0, 0, 0);
+  const publicInHours = await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: at1700,
+    durationMin: 30,
+    source: "PUBLIC",
+    autoConfirm: true,
+  });
+  check(
+    "cliente (PUBLIC): permite turno dentro del horario de atención",
+    !!publicInHours.id,
+  );
+
+  // 7d. Fechas pasadas: no se pueden agendar ni reubicar turnos ahí.
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  yesterday.setHours(12, 0, 0, 0);
+  let pastRejected = false;
+  try {
+    await createAppointment({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: yesterday,
+      durationMin: 30,
       source: "MANUAL",
       userId: admin.id,
     });
   } catch {
-    outOfHoursRejected = true;
+    pastRejected = true;
   }
-  check("rechaza turno que termina fuera del horario laboral", outOfHoursRejected);
+  check("panel: rechaza agendar en una fecha pasada", pastRejected);
+
+  const pastAppt = await prisma.appointment.create({
+    data: {
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: yesterday,
+      endsAt: new Date(yesterday.getTime() + 30 * 60000),
+      price: 5000,
+      durationMin: 30,
+      status: "CONFIRMED",
+      source: "MANUAL",
+    },
+  });
+  let moveToPastRejected = false;
+  try {
+    await rescheduleAppointment({
+      tenantId: tenant.id,
+      appointmentId: pastAppt.id,
+      startsAt: new Date(yesterday.getTime() + 30 * 60000),
+      userId: admin.id,
+    });
+  } catch {
+    moveToPastRejected = true;
+  }
+  check("panel: rechaza mover un turno a una fecha pasada", moveToPastRejected);
+
+  const keptPast = await rescheduleAppointment({
+    tenantId: tenant.id,
+    appointmentId: pastAppt.id,
+    durationMin: 45,
+    userId: admin.id,
+  });
+  check(
+    "panel: permite editar un turno pasado sin cambiarle el horario",
+    keptPast.durationMin === 45 &&
+      keptPast.endsAt.getTime() === yesterday.getTime() + 45 * 60000,
+  );
 
   // 8. Finalizar turno → 1 sello
   const r1 = await completeAppointment({

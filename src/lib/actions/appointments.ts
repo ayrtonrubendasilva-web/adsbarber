@@ -13,12 +13,17 @@ import {
   setAppointmentStatus,
 } from "@/lib/services/booking";
 import { completeAppointment } from "@/lib/services/cuts";
-import { getAgendaSlots, getDayFreeSlots } from "@/lib/services/availability";
+import {
+  getAgendaSlots,
+  getDayFreeSlots,
+  isBarberFree,
+} from "@/lib/services/availability";
 import {
   agendaSlotsSchema,
   appointmentCreateSchema,
   appointmentRescheduleSchema,
   dayFreeSlotsSchema,
+  manualSlotCheckSchema,
   type AppointmentCreateInput,
   type AppointmentRescheduleInput,
 } from "@/lib/validations";
@@ -34,6 +39,16 @@ export async function createAppointmentAction(
     if (!parsed.success)
       throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
     const d = parsed.data;
+
+    // Validar fecha pasada antes de crear un cliente nuevo en línea.
+    const [h, m] = d.time.split(":").map(Number);
+    const startsAt = parseDateKey(d.date);
+    startsAt.setHours(h, m, 0, 0);
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    if (startsAt < startOfToday) {
+      throw new AppError("No se pueden agendar turnos en fechas pasadas.", 400);
+    }
 
     // Cliente existente o alta en el momento
     let customerId = d.customerId;
@@ -64,10 +79,6 @@ export async function createAppointmentAction(
     // Un barbero solo puede agendar para sí mismo.
     const ownBarberId = await getBarberIdForUser(user);
     const barberId = ownBarberId ?? d.barberId;
-
-    const [h, m] = d.time.split(":").map(Number);
-    const startsAt = parseDateKey(d.date);
-    startsAt.setHours(h, m, 0, 0);
 
     await createAppointment({
       tenantId: user.tenantId!,
@@ -166,6 +177,60 @@ export async function getDayFreeSlotsAction(input: {
         barberId: s.barberId,
       })),
     };
+  });
+}
+
+/**
+ * Verifica que un horario esté libre de superposiciones para el barbero.
+ * No restringe horario laboral: el panel (admin/barbero) puede agendar fuera
+ * del horario de atención; solo se controla que no choque con otro turno.
+ */
+export async function checkAppointmentTimeAction(input: {
+  barberId: string;
+  date: string;
+  time: string;
+  durationMin: number;
+  excludeAppointmentId?: string;
+}): Promise<ActionResult<{ available: boolean }>> {
+  return run(async () => {
+    const user = await requireTenantActionUser();
+    // Un barbero solo consulta su propia disponibilidad.
+    const ownBarberId = await getBarberIdForUser(user);
+    const parsed = manualSlotCheckSchema.safeParse({
+      ...input,
+      barberId: ownBarberId ?? input.barberId,
+    });
+    if (!parsed.success)
+      throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
+    const d = parsed.data;
+
+    const barber = await prisma.barber.findFirst({
+      where: { id: d.barberId, tenantId: user.tenantId!, active: true },
+    });
+    if (!barber) throw new AppError("Barbero no disponible.", 404);
+
+    let excludeId: string | undefined;
+    if (d.excludeAppointmentId) {
+      const existing = await prisma.appointment.findFirst({
+        where: { id: d.excludeAppointmentId, tenantId: user.tenantId! },
+        select: { id: true },
+      });
+      excludeId = existing?.id;
+    }
+
+    const [h, m] = d.time.split(":").map(Number);
+    const startsAt = parseDateKey(d.date);
+    startsAt.setHours(h, m, 0, 0);
+
+    const available = await isBarberFree({
+      tenantId: user.tenantId!,
+      barberId: d.barberId,
+      startsAt,
+      durationMin: d.durationMin,
+      excludeAppointmentId: excludeId,
+    });
+
+    return { available };
   });
 }
 
