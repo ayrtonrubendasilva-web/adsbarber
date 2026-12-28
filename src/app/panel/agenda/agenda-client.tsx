@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -8,7 +8,9 @@ import {
   ChevronRight,
   Plus,
   CalendarDays,
-  Clock,
+  Sun,
+  Moon,
+  ArrowLeft,
   X,
   Check,
   Play,
@@ -51,12 +53,36 @@ import {
 } from "@/lib/actions/appointments";
 
 type FreeSlotDto = { startsAt: string; endsAt: string; barberId: string };
-type CreatePrefill = {
-  date: string;
-  time: string;
-  barberId: string;
-  durationMin: number;
-};
+
+function capitalizeFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Fecha larga local, p. ej. "lunes, 28 de diciembre". */
+function formatLongDate(key: string): string {
+  return new Intl.DateTimeFormat("es-AR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date(key + "T00:00:00"));
+}
+
+/** Fecha corta local, p. ej. "lun, 28 dic". */
+function formatShortDate(key: string): string {
+  return new Intl.DateTimeFormat("es-AR", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(new Date(key + "T00:00:00"));
+}
+
+/** Hora de fin sumando la duración a la hora de inicio (para el resumen). */
+function endTimeLabel(date: string, time: string, durationMin: number): string {
+  const [h, m] = time.split(":").map(Number);
+  const d = new Date(date + "T00:00:00");
+  d.setHours(h || 0, (m || 0) + (Number.isFinite(durationMin) ? durationMin : 0), 0, 0);
+  return formatTime24(d);
+}
 
 type Appt = {
   id: string;
@@ -104,12 +130,10 @@ export function AgendaClient({ data }: { data: AgendaData }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<Appt | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [createPrefill, setCreatePrefill] = useState<CreatePrefill | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [boardDuration, setBoardDuration] = useState(data.defaultDurationMin);
-  const [boardVersion, setBoardVersion] = useState(0);
+  const [calendarVersion, setCalendarVersion] = useState(0);
 
   const filtered = useMemo(() => {
     return data.appointments.filter(
@@ -119,34 +143,17 @@ export function AgendaClient({ data }: { data: AgendaData }) {
     );
   }, [data.appointments, barberFilter, statusFilter]);
 
-  const selectedFilterBarber =
-    barberFilter !== "all"
-      ? data.barbers.find((b) => b.id === barberFilter)
-      : null;
-  const boardBarberInactive =
-    !!selectedFilterBarber && !selectedFilterBarber.active;
+  // Fuerza el remontaje de la vista de día al cambiar de filtro/fecha.
+  const dayViewKey = `${data.date}-${barberFilter}-${statusFilter}-${calendarVersion}`;
 
-  const {
-    slots: freeSlots,
-    loading: freeLoading,
-    error: freeError,
-  } = useDayFreeSlots({
-    enabled:
-      data.view === "day" && !boardBarberInactive && statusFilter === "all",
-    date: data.date,
-    durationMin: boardDuration,
-    barberId: barberFilter === "all" ? undefined : barberFilter,
-    version: boardVersion,
-  });
-
-  function openCreateAt(slot: FreeSlotDto) {
-    setCreatePrefill({
-      date: data.date,
-      time: formatTime24(slot.startsAt),
-      barberId: slot.barberId,
-      durationMin: boardDuration,
-    });
-    setCreateOpen(true);
+  function handleCreated(date: string) {
+    setCreateOpen(false);
+    if (data.view !== "day" || data.date !== date) {
+      router.push(`/panel/agenda?view=day&date=${date}`);
+    } else {
+      setCalendarVersion((v) => v + 1);
+      router.refresh();
+    }
   }
 
   function navigate(view: string, date: string) {
@@ -172,7 +179,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
       setSelected(null);
       setEditOpen(false);
       setFinishOpen(false);
-      setBoardVersion((v) => v + 1);
+      setCalendarVersion((v) => v + 1);
       router.refresh();
     } else {
       toast.error(r.error ?? "Error");
@@ -263,38 +270,9 @@ export function AgendaClient({ data }: { data: AgendaData }) {
           ))}
         </select>
 
-        {data.view === "day" && (
-          <div className="flex h-9 items-center gap-1.5 rounded-md border border-input bg-card px-2.5">
-            <Label
-              htmlFor="board-duration"
-              className="whitespace-nowrap text-xs font-normal text-muted-foreground"
-            >
-              Calcular cada
-            </Label>
-            <input
-              id="board-duration"
-              type="number"
-              min={5}
-              max={480}
-              step={5}
-              value={boardDuration || ""}
-              onChange={(e) =>
-                setBoardDuration(e.target.value === "" ? 0 : Number(e.target.value))
-              }
-              className="h-7 w-14 bg-transparent text-sm font-medium outline-none"
-            />
-            <span className="text-xs text-muted-foreground">min</span>
-          </div>
-        )}
-
         <div className="ml-auto">
-          <Button
-            onClick={() => {
-              setCreatePrefill(null);
-              setCreateOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4" /> Nuevo turno
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" /> Agendar turno
           </Button>
         </div>
       </div>
@@ -310,21 +288,11 @@ export function AgendaClient({ data }: { data: AgendaData }) {
       ) : data.view === "week" ? (
         <WeekView date={data.date} appointments={filtered} onSelect={setSelected} />
       ) : (
-        <DayBoard
+        <DaySchedule
+          key={dayViewKey}
           appointments={filtered}
-          freeSlots={statusFilter === "all" ? freeSlots : []}
-          freeLoading={freeLoading}
-          freeError={freeError}
-          durationMin={boardDuration}
-          freeDisabled={boardBarberInactive}
-          barbers={data.barbers}
-          showFreeBarber={
-            data.isAdmin &&
-            barberFilter === "all" &&
-            data.barbers.filter((b) => b.active).length > 1
-          }
           onSelect={setSelected}
-          onCreateAt={openCreateAt}
+          onBook={() => setCreateOpen(true)}
         />
       )}
 
@@ -394,20 +362,11 @@ export function AgendaClient({ data }: { data: AgendaData }) {
         </DialogContent>
       </Dialog>
 
-      <CreateDialog
+      <BookDialog
         open={createOpen}
-        onOpenChange={(o) => {
-          setCreateOpen(o);
-          if (!o) setCreatePrefill(null);
-        }}
+        onOpenChange={setCreateOpen}
         data={data}
-        prefill={createPrefill}
-        onDone={() => {
-          setCreateOpen(false);
-          setCreatePrefill(null);
-          setBoardVersion((v) => v + 1);
-          router.refresh();
-        }}
+        onDone={handleCreated}
       />
 
       <EditDialog
@@ -442,7 +401,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
             toast.success(r.data?.rewardCreated ? "Corte finalizado ¡y premio generado!" : "Corte finalizado");
             setFinishOpen(false);
             setSelected(null);
-            setBoardVersion((v) => v + 1);
+            setCalendarVersion((v) => v + 1);
             router.refresh();
           } else toast.error(r.error ?? "Error");
         }}
@@ -477,127 +436,114 @@ function ApptCard({ a, onSelect }: { a: Appt; onSelect: (a: Appt) => void }) {
   );
 }
 
-/** Tablero del día: turnos agendados y bloques libres ordenados cronológicamente. */
-function DayBoard({
+/** Vista Día: solo turnos agendados, ordenados y separados en mañana (AM) y tarde (PM). */
+function DaySchedule({
   appointments,
-  freeSlots,
-  freeLoading,
-  freeError,
-  durationMin,
-  freeDisabled,
-  barbers,
-  showFreeBarber,
   onSelect,
-  onCreateAt,
+  onBook,
 }: {
   appointments: Appt[];
-  freeSlots: FreeSlotDto[];
-  freeLoading: boolean;
-  freeError: string | null;
-  durationMin: number;
-  freeDisabled: boolean;
-  barbers: { id: string; name: string; active: boolean; isPrimary: boolean }[];
-  showFreeBarber: boolean;
   onSelect: (a: Appt) => void;
-  onCreateAt: (slot: FreeSlotDto) => void;
+  onBook: () => void;
 }) {
-  const durationValid =
-    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+  const sorted = useMemo(
+    () =>
+      [...appointments].sort(
+        (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+      ),
+    [appointments],
+  );
+  const am = sorted.filter((a) => new Date(a.startsAt).getHours() < 12);
+  const pm = sorted.filter((a) => new Date(a.startsAt).getHours() >= 12);
 
-  const items = useMemo(() => {
-    type Item =
-      | { kind: "appt"; key: string; at: number; appt: Appt }
-      | { kind: "free"; key: string; at: number; slot: FreeSlotDto };
-    const list: Item[] = [];
-    for (const a of appointments) {
-      list.push({
-        kind: "appt",
-        key: `a-${a.id}`,
-        at: new Date(a.startsAt).getTime(),
-        appt: a,
-      });
-    }
-    for (const s of freeSlots) {
-      list.push({
-        kind: "free",
-        key: `f-${s.startsAt}-${s.barberId}`,
-        at: new Date(s.startsAt).getTime(),
-        slot: s,
-      });
-    }
-    list.sort(
-      (x, y) =>
-        x.at - y.at ||
-        (x.kind === y.kind ? 0 : x.kind === "appt" ? -1 : 1),
+  if (sorted.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed py-14 text-center">
+        <CalendarDays className="mx-auto mb-2 h-8 w-8 text-muted-foreground/60" />
+        <p className="text-sm text-muted-foreground">
+          No hay turnos agendados para esta fecha.
+        </p>
+        <Button className="mt-4" onClick={onBook}>
+          <Plus className="h-4 w-4" /> Agendar turno
+        </Button>
+      </div>
     );
-    return list;
-  }, [appointments, freeSlots]);
-
-  const barberName = (id: string) =>
-    barbers.find((b) => b.id === id)?.name ?? "";
+  }
 
   return (
-    <div className="space-y-3">
-      {freeError && (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
-          {freeError}
-        </p>
-      )}
+    <div className="space-y-4">
+      <ScheduleSection
+        label="Mañana"
+        tag="AM"
+        icon={<Sun className="h-4 w-4" />}
+        tone="am"
+        items={am}
+        onSelect={onSelect}
+      />
+      <ScheduleSection
+        label="Tarde"
+        tag="PM"
+        icon={<Moon className="h-4 w-4" />}
+        tone="pm"
+        items={pm}
+        onSelect={onSelect}
+      />
+    </div>
+  );
+}
 
-      {!durationValid ? (
-        <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
-          Ingresá un valor entre 5 y 480 minutos en "Calcular cada" para ver los
-          horarios.
-        </div>
-      ) : items.length === 0 && !freeLoading ? (
-        <div className="rounded-xl border border-dashed py-16 text-center text-sm text-muted-foreground">
-          {freeDisabled
-            ? "El barbero seleccionado está inactivo: no hay horarios libres para agendar."
-            : "No hay horarios ni turnos para esta fecha."}
-        </div>
+/** Fila de turnos agendados de un tramo (mañana AM o tarde PM), en orden cronológico. */
+function ScheduleSection({
+  label,
+  tag,
+  icon,
+  tone,
+  items,
+  onSelect,
+}: {
+  label: string;
+  tag: string;
+  icon: ReactNode;
+  tone: "am" | "pm";
+  items: Appt[];
+  onSelect: (a: Appt) => void;
+}) {
+  return (
+    <section
+      aria-label={`${label} (${tag})`}
+      className="rounded-xl border bg-card/60 p-3"
+    >
+      <div className="mb-2.5 flex items-center gap-2">
+        <span
+          className={cn(
+            "flex h-7 w-7 items-center justify-center rounded-full",
+            tone === "am"
+              ? "bg-amber-500/15 text-amber-500"
+              : "bg-indigo-500/15 text-indigo-400",
+          )}
+        >
+          {icon}
+        </span>
+        <h2 className="text-sm font-semibold">{label}</h2>
+        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          {tag}
+        </span>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {items.length} turno{items.length === 1 ? "" : "s"}
+        </span>
+      </div>
+      {items.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+          Sin turnos agendados en este tramo.
+        </p>
       ) : (
-        <div className="grid gap-2 lg:grid-cols-2">
-          {items.map((item) => (
-            <div key={item.key} className="flex items-stretch gap-2">
-              <div className="w-12 shrink-0 pt-2.5 text-right text-xs font-semibold tabular-nums text-muted-foreground">
-                {formatTime24(item.at)}
-              </div>
-              {item.kind === "appt" ? (
-                <div className="min-w-0 flex-1">
-                  <ApptCard a={item.appt} onSelect={onSelect} />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onCreateAt(item.slot)}
-                  className="group flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-dashed border-input px-3 py-2 text-left transition-colors hover:border-brand/60 hover:bg-brand/5"
-                >
-                  <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground group-hover:text-brand">
-                    <Plus className="h-4 w-4" /> Libre
-                    <span className="text-xs font-normal text-muted-foreground">
-                      · Agendar
-                    </span>
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {formatTime24(item.slot.startsAt)} –{" "}
-                    {formatTime24(item.slot.endsAt)}
-                    {showFreeBarber && barberName(item.slot.barberId)
-                      ? ` · ${barberName(item.slot.barberId)}`
-                      : ""}
-                  </span>
-                </button>
-              )}
-            </div>
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {items.map((a) => (
+            <ApptCard key={a.id} a={a} onSelect={onSelect} />
           ))}
         </div>
       )}
-
-      {freeLoading && (
-        <div className="flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
-          <Spinner /> Actualizando horarios...
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
@@ -613,14 +559,19 @@ function useDayFreeSlots(params: {
   const [slots, setSlots] = useState<FreeSlotDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkedKey, setCheckedKey] = useState("");
+
+  const validDuration =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+  const active = enabled && !!date && validDuration;
+  const requestKey = `${enabled}|${date}|${durationMin}|${barberId ?? ""}|${version}`;
 
   useEffect(() => {
-    const validDuration =
-      Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
-    if (!enabled || !date || !validDuration) {
+    if (!active) {
       setSlots([]);
       setLoading(false);
       setError(null);
+      setCheckedKey(requestKey);
       return;
     }
 
@@ -635,6 +586,7 @@ function useDayFreeSlots(params: {
       });
       if (cancelled) return;
       setLoading(false);
+      setCheckedKey(requestKey);
       if (r.ok && r.data) {
         setSlots(r.data.slots);
       } else {
@@ -647,9 +599,11 @@ function useDayFreeSlots(params: {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, date, durationMin, barberId, version]);
+  }, [active, date, durationMin, barberId, requestKey]);
 
-  return { slots, loading, error };
+  // Mientras la clave pedida no coincida con la última respondida, sigue "cargando"
+  // (evita mostrar horarios de la fecha/duración anterior).
+  return { slots, loading: active && (loading || checkedKey !== requestKey), error };
 }
 
 function WeekView({
@@ -793,14 +747,19 @@ function useAgendaSlots(params: {
   const [slots, setSlots] = useState<SlotDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checkedKey, setCheckedKey] = useState("");
+
+  const validDuration =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+  const active = enabled && !!barberId && !!date && validDuration;
+  const requestKey = `${enabled}|${barberId}|${date}|${durationMin}|${excludeId ?? ""}`;
 
   useEffect(() => {
-    const validDuration =
-      Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
-    if (!enabled || !barberId || !date || !validDuration) {
+    if (!active) {
       setSlots([]);
       setLoading(false);
       setError(null);
+      setCheckedKey(requestKey);
       return;
     }
 
@@ -817,6 +776,7 @@ function useAgendaSlots(params: {
       });
       if (cancelled) return;
       setLoading(false);
+      setCheckedKey(requestKey);
       if (r.ok && r.data) {
         setSlots(r.data.slots);
       } else {
@@ -829,9 +789,10 @@ function useAgendaSlots(params: {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, barberId, date, durationMin, excludeId]);
+  }, [active, barberId, date, durationMin, excludeId, requestKey]);
 
-  return { slots, loading, error };
+  // "Cargando" también cuando cambiaron los parámetros y aún no llegó la respuesta.
+  return { slots, loading: active && (loading || checkedKey !== requestKey), error };
 }
 
 /** Selector de duración del turno en minutos (input + atajos). */
@@ -959,18 +920,214 @@ function SlotGrid({
   );
 }
 
-function CreateDialog({
+/** Calendario mensual compacto para elegir el día del turno. */
+function MiniCalendar({
+  month,
+  onMonthChange,
+  selected,
+  onSelect,
+}: {
+  month: Date;
+  onMonthChange: (m: Date) => void;
+  selected: string;
+  onSelect: (dateKey: string) => void;
+}) {
+  const todayKey = toDateKey(new Date());
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const first = new Date(year, monthIndex, 1);
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const offset = (first.getDay() + 6) % 7; // lunes primero
+
+  const cells: (Date | null)[] = [];
+  for (let i = 0; i < offset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, monthIndex, d));
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  function shiftMonth(delta: number) {
+    onMonthChange(new Date(year, monthIndex + delta, 1));
+  }
+
+  const monthName = new Intl.DateTimeFormat("es-AR", { month: "long" }).format(first);
+  const monthLabel = `${capitalizeFirst(monthName)} ${year}`;
+
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 w-8 p-0"
+          onClick={() => shiftMonth(-1)}
+          aria-label="Mes anterior"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold">{monthLabel}</span>
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date();
+              onMonthChange(new Date(now.getFullYear(), now.getMonth(), 1));
+              onSelect(toDateKey(now));
+            }}
+            className="rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            Hoy
+          </button>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 w-8 p-0"
+          onClick={() => shiftMonth(1)}
+          aria-label="Mes siguiente"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <div className="mb-1 grid grid-cols-7">
+        {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((n) => (
+          <div
+            key={n}
+            className="py-1 text-center text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+          >
+            {n}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-y-1">
+        {cells.map((d, i) => {
+          if (!d) return <div key={`b-${i}`} className="h-9" />;
+          const key = toDateKey(d);
+          const isSelected = key === selected;
+          const isToday = key === todayKey;
+          return (
+            <div key={key} className="flex justify-center">
+              <button
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={capitalizeFirst(formatLongDate(key))}
+                onClick={() => onSelect(key)}
+                className={cn(
+                  "flex h-9 w-9 items-center justify-center rounded-full text-sm transition-colors",
+                  isSelected
+                    ? "bg-brand font-semibold text-brand-foreground shadow-sm"
+                    : isToday
+                      ? "font-semibold text-brand ring-1 ring-brand hover:bg-brand/10"
+                      : "hover:bg-accent",
+                )}
+              >
+                {d.getDate()}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Horarios disponibles del día en dos filas: mañana (AM) y tarde (PM). */
+function SlotRows({
+  slots,
+  loading,
+  error,
+  onPick,
+}: {
+  slots: FreeSlotDto[];
+  loading: boolean;
+  error: string | null;
+  onPick: (slot: FreeSlotDto) => void;
+}) {
+  const am = slots.filter((s) => new Date(s.startsAt).getHours() < 12);
+  const pm = slots.filter((s) => new Date(s.startsAt).getHours() >= 12);
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        <Spinner /> Calculando horarios disponibles...
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        {error}
+      </div>
+    );
+  }
+  if (slots.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+        No hay horarios disponibles para ese día con esta duración y barbero.
+      </div>
+    );
+  }
+
+  const renderRow = (
+    label: string,
+    tag: string,
+    icon: ReactNode,
+    tone: "am" | "pm",
+    list: FreeSlotDto[],
+  ) => (
+    <div className="flex items-start gap-2 rounded-lg border bg-card/60 p-2.5">
+      <div className="flex w-20 shrink-0 items-center gap-1 pt-1.5 text-xs font-semibold">
+        <span className={tone === "am" ? "text-amber-500" : "text-indigo-400"}>
+          {icon}
+        </span>
+        {label}
+        <span className="text-[10px] font-medium text-muted-foreground">{tag}</span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+        {list.length === 0 ? (
+          <span className="py-1.5 text-xs text-muted-foreground">Sin horarios</span>
+        ) : (
+          list.map((s) => (
+            <button
+              key={s.startsAt}
+              type="button"
+              onClick={() => onPick(s)}
+              className="rounded-lg border bg-card px-2.5 py-1.5 text-left transition-colors hover:border-brand/60 hover:bg-brand/10"
+            >
+              <span className="block text-sm font-semibold leading-tight">
+                {formatTime24(s.startsAt)}
+              </span>
+              <span className="block text-[10px] leading-tight text-muted-foreground">
+                hasta {formatTime24(s.endsAt)}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-2">
+      {renderRow("Mañana", "AM", <Sun className="h-3.5 w-3.5" />, "am", am)}
+      {renderRow("Tarde", "PM", <Moon className="h-3.5 w-3.5" />, "pm", pm)}
+    </div>
+  );
+}
+
+/** Diálogo para agendar un turno: calendario → horarios disponibles → datos. */
+function BookDialog({
   open,
   onOpenChange,
   data,
-  prefill,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   data: AgendaData;
-  prefill: CreatePrefill | null;
-  onDone: () => void;
+  onDone: (date: string) => void;
 }) {
   const defaultBarberId = data.isAdmin
     ? (data.barbers.find((b) => b.isPrimary && b.active)?.id ??
@@ -978,6 +1135,20 @@ function CreateDialog({
       "")
     : (data.barberScopeId ?? "");
 
+  const barbers = data.isAdmin
+    ? data.barbers.filter((b) => b.active)
+    : data.barbers.filter((b) => b.id === data.barberScopeId);
+
+  const [step, setStep] = useState<"datetime" | "details">("datetime");
+  const [month, setMonth] = useState(() => {
+    const d = new Date(data.date + "T00:00:00");
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const [date, setDate] = useState("");
+  const [barberId, setBarberId] = useState(defaultBarberId);
+  const [stepMin, setStepMin] = useState(data.defaultDurationMin);
+  const [time, setTime] = useState("");
+  const [durationMin, setDurationMin] = useState(data.defaultDurationMin);
   const [customerId, setCustomerId] = useState("");
   const [newCustomerMode, setNewCustomerMode] = useState(false);
   const [newName, setNewName] = useState("");
@@ -985,39 +1156,79 @@ function CreateDialog({
   const [newDni, setNewDni] = useState("");
   const [newWhatsapp, setNewWhatsapp] = useState("");
   const [serviceId, setServiceId] = useState("");
-  const [barberId, setBarberId] = useState(defaultBarberId);
-  const [date, setDate] = useState(data.date);
-  const [durationMin, setDurationMin] = useState(data.defaultDurationMin);
-  const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const barbers = data.isAdmin
-    ? data.barbers.filter((b) => b.active)
-    : data.barbers.filter((b) => b.id === data.barberScopeId);
-
   useEffect(() => {
     if (!open) return;
-    // Con prefill (click en un bloque libre) se agenda directo en ese horario.
-    setTime(prefill?.time ?? "");
-    setDate(prefill?.date ?? data.date);
+    const d = new Date(data.date + "T00:00:00");
+    setStep("datetime");
+    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setDate("");
+    setBarberId(defaultBarberId);
+    setStepMin(data.defaultDurationMin);
+    setDurationMin(data.defaultDurationMin);
+    setTime("");
     setServiceId("");
-    setBarberId(prefill?.barberId ?? defaultBarberId);
-    setDurationMin(prefill?.durationMin ?? data.defaultDurationMin);
-  }, [open, prefill, data.date, data.defaultDurationMin, defaultBarberId]);
+    setCustomerId("");
+    setNewCustomerMode(false);
+    setNewName("");
+    setNewLastName("");
+    setNewDni("");
+    setNewWhatsapp("");
+    setNotes("");
+  }, [open, data.date, data.defaultDurationMin, defaultBarberId]);
 
+  const stepMinValid = Number.isInteger(stepMin) && stepMin >= 5 && stepMin <= 480;
+  const durationValid =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+
+  // Paso 1: horarios libres del día elegido, en bloques de `stepMin` minutos.
   const {
-    slots,
-    loading: slotsLoading,
-    error: slotsError,
+    slots: daySlots,
+    loading: daySlotsLoading,
+    error: daySlotsError,
+  } = useDayFreeSlots({
+    enabled: open && step === "datetime" && !!date && stepMinValid,
+    date,
+    durationMin: stepMin,
+    barberId: barberId || undefined,
+    version: 0,
+  });
+
+  // Paso 2: verifica que el horario elegido siga disponible con la duración final.
+  const {
+    slots: detailSlots,
+    loading: detailLoading,
+    error: detailError,
   } = useAgendaSlots({
-    enabled: open,
+    enabled: open && step === "details" && !!date && !!time && durationValid,
     barberId,
     date,
-    durationMin,
+    durationMin: durationValid ? durationMin : 0,
     includeTime: time || undefined,
   });
-  const slotValid = !!time && slots.some((s) => formatTime24(s.startsAt) === time);
+  const slotValid = !!time && detailSlots.some((s) => formatTime24(s.startsAt) === time);
+
+  const barberName = barbers.find((b) => b.id === barberId)?.name ?? "";
+
+  function pickDay(key: string) {
+    setDate(key);
+    setTime("");
+  }
+
+  function pickSlot(slot: FreeSlotDto) {
+    setTime(formatTime24(slot.startsAt));
+    const svc = data.services.find((s) => s.id === serviceId);
+    setDurationMin(svc ? svc.durationMin : stepMin);
+    setStep("details");
+  }
+
+  function backToDateTime() {
+    if (durationValid) setStepMin(durationMin);
+    setTime("");
+    setStep("datetime");
+  }
 
   function handleServiceChange(id: string) {
     setServiceId(id);
@@ -1026,15 +1237,15 @@ function CreateDialog({
   }
 
   async function submit() {
-    if (!serviceId || !barberId) {
-      toast.error("Completá servicio, barbero y fecha");
+    if (!serviceId || !barberId || !date || !time) {
+      toast.error("Completá fecha, horario, servicio y barbero");
       return;
     }
-    if (!Number.isInteger(durationMin) || durationMin < 5 || durationMin > 480) {
+    if (!durationValid) {
       toast.error("La duración debe estar entre 5 y 480 minutos");
       return;
     }
-    if (!time || !slotValid) {
+    if (!slotValid) {
       toast.error("Elegí un horario disponible");
       return;
     }
@@ -1069,117 +1280,259 @@ function CreateDialog({
     setBusy(false);
     if (r.ok) {
       toast.success("Turno creado");
-      setTime("");
-      onDone();
-    } else toast.error(r.error ?? "Error");
+      onDone(date);
+    } else {
+      toast.error(r.error ?? "Error");
+    }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Nuevo turno</DialogTitle>
-          <DialogDescription>Asignar un turno manualmente.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>Cliente</Label>
-              <button
-                type="button"
-                onClick={() => setNewCustomerMode((v) => !v)}
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                {newCustomerMode ? "Seleccionar existente" : "+ Registrar nuevo cliente"}
-              </button>
-            </div>
+      {step === "datetime" ? (
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Agendar turno</DialogTitle>
+            <DialogDescription>
+              ¿Qué día querés agendar el turno? Elegí un día del calendario y después un
+              horario disponible.
+            </DialogDescription>
+          </DialogHeader>
 
-            {newCustomerMode ? (
-              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Nombre</Label>
-                  <Input value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              {data.isAdmin && barbers.length > 1 && (
+                <div className="min-w-[200px] flex-1 space-y-2">
+                  <Label>Barbero</Label>
+                  <Select value={barberId} onValueChange={setBarberId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar barbero" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {barbers.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Apellido</Label>
-                  <Input value={newLastName} onChange={(e) => setNewLastName(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">DNI</Label>
-                  <Input value={newDni} onChange={(e) => setNewDni(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">WhatsApp (opcional)</Label>
-                  <Input value={newWhatsapp} onChange={(e) => setNewWhatsapp(e.target.value)} />
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="book-step">Calcular cada</Label>
+                <div className="flex h-9 items-center gap-1.5 rounded-md border border-input bg-card px-2.5">
+                  <input
+                    id="book-step"
+                    type="number"
+                    min={5}
+                    max={480}
+                    step={5}
+                    value={Number.isFinite(stepMin) ? stepMin : ""}
+                    onChange={(e) =>
+                      setStepMin(e.target.value === "" ? 0 : Number(e.target.value))
+                    }
+                    className="h-7 w-16 bg-transparent text-sm font-medium outline-none"
+                  />
+                  <span className="text-xs text-muted-foreground">min</span>
                 </div>
               </div>
+            </div>
+            {!stepMinValid && (
+              <p className="text-xs text-destructive">
+                Ingresá un valor entre 5 y 480 minutos.
+              </p>
+            )}
+
+            <MiniCalendar
+              month={month}
+              onMonthChange={setMonth}
+              selected={date}
+              onSelect={pickDay}
+            />
+
+            {date ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label>
+                    Horarios disponibles · {capitalizeFirst(formatLongDate(date))}
+                  </Label>
+                  <span className="text-xs text-muted-foreground">
+                    Tocá un horario para continuar
+                  </span>
+                </div>
+                <SlotRows
+                  slots={daySlots}
+                  loading={daySlotsLoading}
+                  error={daySlotsError}
+                  onPick={pickSlot}
+                />
+              </div>
             ) : (
-              <Select value={customerId} onValueChange={setCustomerId}>
-                <SelectTrigger><SelectValue placeholder="Seleccionar cliente" /></SelectTrigger>
-                <SelectContent>
-                  {data.customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.name} · {c.dni}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <p className="rounded-lg border border-dashed p-3 text-center text-sm text-muted-foreground">
+                Elegí un día del calendario para ver los horarios disponibles.
+              </p>
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Servicio</Label>
-              <Select value={serviceId} onValueChange={handleServiceChange}>
-                <SelectTrigger><SelectValue placeholder="Seleccionar servicio" /></SelectTrigger>
-                <SelectContent>
-                  {data.services.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>{s.name} ({s.durationMin} min)</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : (
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Confirmar turno</DialogTitle>
+            <DialogDescription>Completá los datos del turno.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <CalendarDays className="h-4 w-4 text-brand" />
+                <span className="font-medium">
+                  {capitalizeFirst(formatShortDate(date))}
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="font-semibold text-brand">
+                  {time} –{" "}
+                  {durationValid ? endTimeLabel(date, time, durationMin) : "--:--"}
+                </span>
+                {barberName && (
+                  <>
+                    <span className="text-muted-foreground">·</span>
+                    <span>{barberName}</span>
+                  </>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                onClick={backToDateTime}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Cambiar horario
+              </Button>
             </div>
-            {barbers.length > 0 && (
-              <div className="space-y-2">
-                <Label>Barbero</Label>
-                <Select value={barberId} onValueChange={setBarberId}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Cliente</Label>
+                <button
+                  type="button"
+                  onClick={() => setNewCustomerMode((v) => !v)}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  {newCustomerMode ? "Seleccionar existente" : "+ Registrar nuevo cliente"}
+                </button>
+              </div>
+
+              {newCustomerMode ? (
+                <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Nombre</Label>
+                    <Input value={newName} onChange={(e) => setNewName(e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Apellido</Label>
+                    <Input
+                      value={newLastName}
+                      onChange={(e) => setNewLastName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">DNI</Label>
+                    <Input value={newDni} onChange={(e) => setNewDni(e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">WhatsApp (opcional)</Label>
+                    <Input
+                      value={newWhatsapp}
+                      onChange={(e) => setNewWhatsapp(e.target.value)}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <Select value={customerId} onValueChange={setCustomerId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar cliente" />
+                  </SelectTrigger>
                   <SelectContent>
-                    {barbers.map((b) => (
-                      <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                    {data.customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} · {c.dni}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Servicio</Label>
+                <Select value={serviceId} onValueChange={handleServiceChange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar servicio" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.services.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name} ({s.durationMin} min)
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            )}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Fecha</Label>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <DurationField value={durationMin} onChange={setDurationMin} />
             </div>
-            <DurationField value={durationMin} onChange={setDurationMin} />
+
+            <div className="space-y-2">
+              <Label>Observaciones</Label>
+              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </div>
+
+            {!durationValid ? (
+              <p className="text-xs text-destructive">
+                La duración debe estar entre 5 y 480 minutos.
+              </p>
+            ) : detailLoading ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Spinner /> Verificando disponibilidad...
+              </div>
+            ) : detailError ? (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                {detailError}
+              </div>
+            ) : !slotValid ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                <span>
+                  El horario {time} no está disponible para {durationMin} min (se superpone
+                  con otro turno o queda fuera del horario de atención).
+                </span>
+                <Button type="button" size="sm" variant="outline" onClick={backToDateTime}>
+                  <ArrowLeft className="h-3.5 w-3.5" /> Elegir otro horario
+                </Button>
+              </div>
+            ) : null}
           </div>
 
-          <SlotGrid
-            slots={slots}
-            loading={slotsLoading}
-            error={slotsError}
-            value={time}
-            onChange={setTime}
-          />
-
-          <div className="space-y-2">
-            <Label>Observaciones</Label>
-            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={submit} disabled={busy || slotsLoading || !slotValid}>
-            {busy ? <Spinner /> : null} Crear
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={submit}
+              disabled={
+                busy || detailLoading || !durationValid || !!detailError || !slotValid
+              }
+            >
+              {busy ? <Spinner /> : null} Crear turno
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
     </Dialog>
   );
 }
