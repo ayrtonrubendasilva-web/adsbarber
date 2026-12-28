@@ -11,6 +11,16 @@ import {
   Sun,
   Moon,
   ChevronsUpDown,
+  LayoutDashboard,
+  Building2,
+  Users,
+  CreditCard,
+  ScrollText,
+  CalendarDays,
+  Scissors,
+  BarChart3,
+  Settings,
+  UserCog,
 } from "lucide-react";
 import { cn, initials } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/constants";
@@ -29,13 +39,6 @@ import {
 import { useTheme } from "@/components/theme-provider";
 import { logoutAction } from "@/lib/actions/auth";
 
-export type NavItem = {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  exact?: boolean;
-};
-
 export type ShellUser = {
   id: string;
   name: string;
@@ -44,20 +47,53 @@ export type ShellUser = {
   avatarUrl?: string | null;
 };
 
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  exact?: boolean;
+};
+
+function buildNav(variant: "superadmin" | "panel", role: Role): NavItem[] {
+  if (variant === "superadmin") {
+    return [
+      { href: "/superadmin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+      { href: "/superadmin/barberias", label: "Barberías", icon: Building2 },
+      { href: "/superadmin/usuarios", label: "Usuarios", icon: Users },
+      { href: "/superadmin/planes", label: "Planes", icon: CreditCard },
+      { href: "/superadmin/auditoria", label: "Auditoría", icon: ScrollText },
+    ];
+  }
+
+  const items: NavItem[] = [
+    { href: "/panel", label: "Dashboard", icon: LayoutDashboard, exact: true },
+    { href: "/panel/agenda", label: "Agenda", icon: CalendarDays },
+    { href: "/panel/clientes", label: "Clientes", icon: Users },
+    { href: "/panel/fidelizacion", label: "Fidelización", icon: CreditCard },
+  ];
+  if (role === "ADMIN") {
+    items.push(
+      { href: "/panel/barberos", label: "Barberos", icon: UserCog },
+      { href: "/panel/servicios", label: "Servicios", icon: Scissors },
+      { href: "/panel/estadisticas", label: "Estadísticas", icon: BarChart3 },
+      { href: "/panel/configuracion", label: "Configuración", icon: Settings },
+    );
+  }
+  return items;
+}
+
 function isActive(item: NavItem, pathname: string): boolean {
   if (item.exact) return pathname === item.href;
-  if (item.href === "/superadmin" || item.href === "/panel")
-    return pathname === item.href || pathname.startsWith(`${item.href}/`);
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
 export function AppShell({
-  items,
+  variant,
   user,
   tenantName,
   children,
 }: {
-  items: NavItem[];
+  variant: "superadmin" | "panel";
   user: ShellUser;
   tenantName?: string;
   children: React.ReactNode;
@@ -65,6 +101,7 @@ export function AppShell({
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const { theme, toggle } = useTheme();
+  const items = buildNav(variant, user.role);
 
   const sidebar = (
     <div className="flex h-full flex-col">
