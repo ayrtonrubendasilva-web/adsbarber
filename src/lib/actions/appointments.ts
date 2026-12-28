@@ -13,11 +13,12 @@ import {
   setAppointmentStatus,
 } from "@/lib/services/booking";
 import { completeAppointment } from "@/lib/services/cuts";
-import { getAgendaSlots } from "@/lib/services/availability";
+import { getAgendaSlots, getDayFreeSlots } from "@/lib/services/availability";
 import {
   agendaSlotsSchema,
   appointmentCreateSchema,
   appointmentRescheduleSchema,
+  dayFreeSlotsSchema,
   type AppointmentCreateInput,
   type AppointmentRescheduleInput,
 } from "@/lib/validations";
@@ -116,6 +117,55 @@ export async function rescheduleAppointmentAction(
       userId: user.id,
     });
     return {};
+  });
+}
+
+/**
+ * Bloques libres del día para el tablero de agenda (vista Día).
+ * Si no se envía barberId, devuelve la unión de disponibilidad de los barberos activos.
+ */
+export async function getDayFreeSlotsAction(input: {
+  date: string;
+  durationMin: number;
+  barberId?: string;
+}): Promise<
+  ActionResult<{
+    slots: { startsAt: string; endsAt: string; barberId: string }[];
+  }>
+> {
+  return run(async () => {
+    const user = await requireTenantActionUser();
+    const parsed = dayFreeSlotsSchema.safeParse(input);
+    if (!parsed.success)
+      throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
+    const d = parsed.data;
+
+    // Un barbero solo ve su propia disponibilidad.
+    const ownBarberId = await getBarberIdForUser(user);
+    let barberId: string | undefined = ownBarberId ?? undefined;
+
+    if (!barberId && d.barberId) {
+      const barber = await prisma.barber.findFirst({
+        where: { id: d.barberId, tenantId: user.tenantId!, active: true },
+      });
+      if (!barber) throw new AppError("Barbero no disponible.", 404);
+      barberId = barber.id;
+    }
+
+    const slots = await getDayFreeSlots({
+      tenantId: user.tenantId!,
+      date: parseDateKey(d.date),
+      durationMin: d.durationMin,
+      barberId,
+    });
+
+    return {
+      slots: slots.map((s) => ({
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+        barberId: s.barberId,
+      })),
+    };
   });
 }
 

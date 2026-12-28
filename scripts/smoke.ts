@@ -7,6 +7,7 @@ import {
   getActiveBarbers,
   findBarberForSlot,
   getAgendaSlots,
+  getDayFreeSlots,
 } from "../src/lib/services/availability";
 import { ensureTenantSettings } from "../src/lib/services/settings";
 
@@ -119,6 +120,26 @@ async function main() {
     !slotAt(agendaSlots30, 7 * 60 + 45),
   );
 
+  // 5d. Tablero del día: bloques consecutivos cada `durationMin`
+  const daySlots = await getDayFreeSlots({
+    tenantId: tenant.id,
+    date: testDate,
+    durationMin: 30,
+  });
+  check(
+    "tablero día: bloques de 30 min cada 30 min",
+    daySlots.length > 0 &&
+      daySlots.every(
+        (s) => s.endsAt.getTime() - s.startsAt.getTime() === 30 * 60000,
+      ) &&
+      daySlots[1].startsAt.getTime() - daySlots[0].startsAt.getTime() ===
+        30 * 60000,
+  );
+  check(
+    "tablero día: cada bloque libre trae barbero",
+    daySlots.every((s) => !!s.barberId && s.barberId === barber.id),
+  );
+
   // 6. Crear turno
   const appt = await createAppointment({
     tenantId: tenant.id,
@@ -164,6 +185,18 @@ async function main() {
     "turno con duración personalizada (60 min)",
     longAppt.durationMin === 60 &&
       longAppt.endsAt.getTime() - longAppt.startsAt.getTime() === 60 * 60000,
+  );
+
+  const daySlotsAfter = await getDayFreeSlots({
+    tenantId: tenant.id,
+    date: testDate,
+    durationMin: 30,
+  });
+  check(
+    "tablero día: oculta bloques ocupados (9:00 y 9:30) y mantiene 10:00",
+    !slotAt(daySlotsAfter, 9 * 60) &&
+      !slotAt(daySlotsAfter, 9 * 60 + 30) &&
+      !!slotAt(daySlotsAfter, 10 * 60),
   );
 
   let overlapRejected = false;

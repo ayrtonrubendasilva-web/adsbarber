@@ -47,7 +47,16 @@ import {
   setAppointmentStatusAction,
   completeAppointmentAction,
   getAgendaSlotsAction,
+  getDayFreeSlotsAction,
 } from "@/lib/actions/appointments";
+
+type FreeSlotDto = { startsAt: string; endsAt: string; barberId: string };
+type CreatePrefill = {
+  date: string;
+  time: string;
+  barberId: string;
+  durationMin: number;
+};
 
 type Appt = {
   id: string;
@@ -95,9 +104,12 @@ export function AgendaClient({ data }: { data: AgendaData }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<Appt | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createPrefill, setCreatePrefill] = useState<CreatePrefill | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [boardDuration, setBoardDuration] = useState(data.defaultDurationMin);
+  const [boardVersion, setBoardVersion] = useState(0);
 
   const filtered = useMemo(() => {
     return data.appointments.filter(
@@ -106,6 +118,36 @@ export function AgendaClient({ data }: { data: AgendaData }) {
         (statusFilter === "all" || a.status === statusFilter),
     );
   }, [data.appointments, barberFilter, statusFilter]);
+
+  const selectedFilterBarber =
+    barberFilter !== "all"
+      ? data.barbers.find((b) => b.id === barberFilter)
+      : null;
+  const boardBarberInactive =
+    !!selectedFilterBarber && !selectedFilterBarber.active;
+
+  const {
+    slots: freeSlots,
+    loading: freeLoading,
+    error: freeError,
+  } = useDayFreeSlots({
+    enabled:
+      data.view === "day" && !boardBarberInactive && statusFilter === "all",
+    date: data.date,
+    durationMin: boardDuration,
+    barberId: barberFilter === "all" ? undefined : barberFilter,
+    version: boardVersion,
+  });
+
+  function openCreateAt(slot: FreeSlotDto) {
+    setCreatePrefill({
+      date: data.date,
+      time: formatTime24(slot.startsAt),
+      barberId: slot.barberId,
+      durationMin: boardDuration,
+    });
+    setCreateOpen(true);
+  }
 
   function navigate(view: string, date: string) {
     router.push(`/panel/agenda?view=${view}&date=${date}`);
@@ -130,6 +172,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
       setSelected(null);
       setEditOpen(false);
       setFinishOpen(false);
+      setBoardVersion((v) => v + 1);
       router.refresh();
     } else {
       toast.error(r.error ?? "Error");
@@ -220,8 +263,37 @@ export function AgendaClient({ data }: { data: AgendaData }) {
           ))}
         </select>
 
+        {data.view === "day" && (
+          <div className="flex h-9 items-center gap-1.5 rounded-md border border-input bg-card px-2.5">
+            <Label
+              htmlFor="board-duration"
+              className="whitespace-nowrap text-xs font-normal text-muted-foreground"
+            >
+              Calcular cada
+            </Label>
+            <input
+              id="board-duration"
+              type="number"
+              min={5}
+              max={480}
+              step={5}
+              value={boardDuration || ""}
+              onChange={(e) =>
+                setBoardDuration(e.target.value === "" ? 0 : Number(e.target.value))
+              }
+              className="h-7 w-14 bg-transparent text-sm font-medium outline-none"
+            />
+            <span className="text-xs text-muted-foreground">min</span>
+          </div>
+        )}
+
         <div className="ml-auto">
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button
+            onClick={() => {
+              setCreatePrefill(null);
+              setCreateOpen(true);
+            }}
+          >
             <Plus className="h-4 w-4" /> Nuevo turno
           </Button>
         </div>
@@ -238,7 +310,22 @@ export function AgendaClient({ data }: { data: AgendaData }) {
       ) : data.view === "week" ? (
         <WeekView date={data.date} appointments={filtered} onSelect={setSelected} />
       ) : (
-        <DayView date={data.date} appointments={filtered} onSelect={setSelected} />
+        <DayBoard
+          appointments={filtered}
+          freeSlots={statusFilter === "all" ? freeSlots : []}
+          freeLoading={freeLoading}
+          freeError={freeError}
+          durationMin={boardDuration}
+          freeDisabled={boardBarberInactive}
+          barbers={data.barbers}
+          showFreeBarber={
+            data.isAdmin &&
+            barberFilter === "all" &&
+            data.barbers.filter((b) => b.active).length > 1
+          }
+          onSelect={setSelected}
+          onCreateAt={openCreateAt}
+        />
       )}
 
       {/* Detalle de turno */}
@@ -309,10 +396,16 @@ export function AgendaClient({ data }: { data: AgendaData }) {
 
       <CreateDialog
         open={createOpen}
-        onOpenChange={setCreateOpen}
+        onOpenChange={(o) => {
+          setCreateOpen(o);
+          if (!o) setCreatePrefill(null);
+        }}
         data={data}
+        prefill={createPrefill}
         onDone={() => {
           setCreateOpen(false);
+          setCreatePrefill(null);
+          setBoardVersion((v) => v + 1);
           router.refresh();
         }}
       />
@@ -349,6 +442,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
             toast.success(r.data?.rewardCreated ? "Corte finalizado ¡y premio generado!" : "Corte finalizado");
             setFinishOpen(false);
             setSelected(null);
+            setBoardVersion((v) => v + 1);
             router.refresh();
           } else toast.error(r.error ?? "Error");
         }}
@@ -383,29 +477,179 @@ function ApptCard({ a, onSelect }: { a: Appt; onSelect: (a: Appt) => void }) {
   );
 }
 
-function DayView({
-  date,
+/** Tablero del día: turnos agendados y bloques libres ordenados cronológicamente. */
+function DayBoard({
   appointments,
+  freeSlots,
+  freeLoading,
+  freeError,
+  durationMin,
+  freeDisabled,
+  barbers,
+  showFreeBarber,
   onSelect,
+  onCreateAt,
 }: {
-  date: string;
   appointments: Appt[];
+  freeSlots: FreeSlotDto[];
+  freeLoading: boolean;
+  freeError: string | null;
+  durationMin: number;
+  freeDisabled: boolean;
+  barbers: { id: string; name: string; active: boolean; isPrimary: boolean }[];
+  showFreeBarber: boolean;
   onSelect: (a: Appt) => void;
+  onCreateAt: (slot: FreeSlotDto) => void;
 }) {
-  const sorted = [...appointments].sort(
-    (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-  );
+  const durationValid =
+    Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+
+  const items = useMemo(() => {
+    type Item =
+      | { kind: "appt"; key: string; at: number; appt: Appt }
+      | { kind: "free"; key: string; at: number; slot: FreeSlotDto };
+    const list: Item[] = [];
+    for (const a of appointments) {
+      list.push({
+        kind: "appt",
+        key: `a-${a.id}`,
+        at: new Date(a.startsAt).getTime(),
+        appt: a,
+      });
+    }
+    for (const s of freeSlots) {
+      list.push({
+        kind: "free",
+        key: `f-${s.startsAt}-${s.barberId}`,
+        at: new Date(s.startsAt).getTime(),
+        slot: s,
+      });
+    }
+    list.sort(
+      (x, y) =>
+        x.at - y.at ||
+        (x.kind === y.kind ? 0 : x.kind === "appt" ? -1 : 1),
+    );
+    return list;
+  }, [appointments, freeSlots]);
+
+  const barberName = (id: string) =>
+    barbers.find((b) => b.id === id)?.name ?? "";
+
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {sorted.length === 0 ? (
-        <div className="col-span-full rounded-xl border border-dashed py-16 text-center text-sm text-muted-foreground">
-          No hay turnos para esta fecha.
+    <div className="space-y-3">
+      {freeError && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          {freeError}
+        </p>
+      )}
+
+      {!durationValid ? (
+        <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
+          Ingresá un valor entre 5 y 480 minutos en "Calcular cada" para ver los
+          horarios.
+        </div>
+      ) : items.length === 0 && !freeLoading ? (
+        <div className="rounded-xl border border-dashed py-16 text-center text-sm text-muted-foreground">
+          {freeDisabled
+            ? "El barbero seleccionado está inactivo: no hay horarios libres para agendar."
+            : "No hay horarios ni turnos para esta fecha."}
         </div>
       ) : (
-        sorted.map((a) => <ApptCard key={a.id} a={a} onSelect={onSelect} />)
+        <div className="grid gap-2 lg:grid-cols-2">
+          {items.map((item) => (
+            <div key={item.key} className="flex items-stretch gap-2">
+              <div className="w-12 shrink-0 pt-2.5 text-right text-xs font-semibold tabular-nums text-muted-foreground">
+                {formatTime24(item.at)}
+              </div>
+              {item.kind === "appt" ? (
+                <div className="min-w-0 flex-1">
+                  <ApptCard a={item.appt} onSelect={onSelect} />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onCreateAt(item.slot)}
+                  className="group flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-dashed border-input px-3 py-2 text-left transition-colors hover:border-brand/60 hover:bg-brand/5"
+                >
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground group-hover:text-brand">
+                    <Plus className="h-4 w-4" /> Libre
+                    <span className="text-xs font-normal text-muted-foreground">
+                      · Agendar
+                    </span>
+                  </span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {formatTime24(item.slot.startsAt)} –{" "}
+                    {formatTime24(item.slot.endsAt)}
+                    {showFreeBarber && barberName(item.slot.barberId)
+                      ? ` · ${barberName(item.slot.barberId)}`
+                      : ""}
+                  </span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {freeLoading && (
+        <div className="flex items-center justify-center gap-2 py-2 text-xs text-muted-foreground">
+          <Spinner /> Actualizando horarios...
+        </div>
       )}
     </div>
   );
+}
+
+/** Bloques libres del día para la vista Día (según barbero y duración a calcular). */
+function useDayFreeSlots(params: {
+  enabled: boolean;
+  date: string;
+  durationMin: number;
+  barberId?: string;
+  version: number;
+}) {
+  const { enabled, date, durationMin, barberId, version } = params;
+  const [slots, setSlots] = useState<FreeSlotDto[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const validDuration =
+      Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
+    if (!enabled || !date || !validDuration) {
+      setSlots([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    const timer = setTimeout(async () => {
+      const r = await getDayFreeSlotsAction({
+        date,
+        durationMin,
+        barberId,
+      });
+      if (cancelled) return;
+      setLoading(false);
+      if (r.ok && r.data) {
+        setSlots(r.data.slots);
+      } else {
+        setSlots([]);
+        setError(r.ok ? "No se pudieron calcular los horarios." : r.error);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [enabled, date, durationMin, barberId, version]);
+
+  return { slots, loading, error };
 }
 
 function WeekView({
@@ -719,11 +963,13 @@ function CreateDialog({
   open,
   onOpenChange,
   data,
+  prefill,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   data: AgendaData;
+  prefill: CreatePrefill | null;
   onDone: () => void;
 }) {
   const defaultBarberId = data.isAdmin
@@ -752,12 +998,13 @@ function CreateDialog({
 
   useEffect(() => {
     if (!open) return;
-    setTime("");
-    setDate(data.date);
+    // Con prefill (click en un bloque libre) se agenda directo en ese horario.
+    setTime(prefill?.time ?? "");
+    setDate(prefill?.date ?? data.date);
     setServiceId("");
-    setBarberId(defaultBarberId);
-    setDurationMin(data.defaultDurationMin);
-  }, [open, data.date, data.defaultDurationMin, defaultBarberId]);
+    setBarberId(prefill?.barberId ?? defaultBarberId);
+    setDurationMin(prefill?.durationMin ?? data.defaultDurationMin);
+  }, [open, prefill, data.date, data.defaultDurationMin, defaultBarberId]);
 
   const {
     slots,

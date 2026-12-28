@@ -11,8 +11,10 @@ type SlotOptions = {
   excludeAppointmentId?: string;
   /** Aplica anticipación mínima/máxima (pensado para reserva online). */
   applyAdvanceLimits?: boolean;
-  /** Minutos extra a evaluar además de la grilla de 15 min (p. ej. la hora actual al editar). */
+  /** Minutos extra a evaluar además de la grilla (p. ej. la hora actual al editar). */
   includeMinutes?: number;
+  /** Cada cuántos minutos se generan inicios candidatos (por defecto 15). */
+  stepMinutes?: number;
 };
 
 /** Barberos activos de una barbería; opcionalmente filtrados por servicio. */
@@ -94,12 +96,13 @@ async function slotsForBarber(
   const maxAdvance = new Date(now);
   maxAdvance.setDate(maxAdvance.getDate() + settings.maxAdvanceDays);
 
-  // Grilla de inicios cada 15 min + horario puntual a incluir (si aplica)
+  // Grilla de inicios (cada `stepMinutes`, por defecto 15) + horario puntual a incluir
+  const step = opts.stepMinutes ?? STEP_MIN;
   const candidates = new Set<number>();
   for (
     let m = wh.openMinutes;
     m + serviceDurationMin <= wh.closeMinutes;
-    m += STEP_MIN
+    m += step
   ) {
     candidates.add(m);
   }
@@ -225,6 +228,59 @@ export async function getAgendaSlots(params: {
       applyAdvanceLimits: false,
       includeMinutes: params.includeMinutes,
     },
+  );
+}
+
+export type FreeSlot = Slot & { barberId: string };
+
+/**
+ * Bloques libres de un día para el tablero de agenda.
+ * - Si se indica `barberId`, calcula solo para ese barbero.
+ * - Si no, une la disponibilidad de todos los barberos activos (cada bloque
+ *   queda asociado al primer barbero que puede atenderlo).
+ * - La grilla avanza cada `stepMinutes` (por defecto igual a `durationMin`).
+ */
+export async function getDayFreeSlots(params: {
+  tenantId: string;
+  date: Date;
+  durationMin: number;
+  barberId?: string;
+  stepMinutes?: number;
+}): Promise<FreeSlot[]> {
+  const settings = await getTenantSettings(params.tenantId);
+  const step = params.stepMinutes ?? params.durationMin;
+
+  let barberIds: string[];
+  if (params.barberId) {
+    barberIds = [params.barberId];
+  } else {
+    barberIds = (await getActiveBarbers(params.tenantId)).map((b) => b.id);
+  }
+  if (barberIds.length === 0) return [];
+
+  const all = await Promise.all(
+    barberIds.map(async (id) => ({
+      id,
+      slots: await slotsForBarber(
+        params.tenantId,
+        id,
+        params.durationMin,
+        params.date,
+        settings,
+        { applyAdvanceLimits: false, stepMinutes: step },
+      ),
+    })),
+  );
+
+  const map = new Map<number, FreeSlot>();
+  for (const { id, slots } of all) {
+    for (const slot of slots) {
+      const key = slot.startsAt.getTime();
+      if (!map.has(key)) map.set(key, { ...slot, barberId: id });
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
   );
 }
 

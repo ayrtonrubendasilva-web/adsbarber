@@ -183,6 +183,12 @@ export const agendaSlotsSchema = z.object({
   includeTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
 });
 
+export const dayFreeSlotsSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  durationMin: durationField,
+  barberId: z.string().optional(),
+});
+
 // ── Configuración ────────────────────────────────────────────
 
 export const identitySettingsSchema = z.object({
