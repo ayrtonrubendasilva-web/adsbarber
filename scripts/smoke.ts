@@ -89,7 +89,7 @@ async function main() {
   const anyBarber = await findBarberForSlot(tenant.id, corte.id, firstSlot);
   check("individual: autoasignación de barbero", anyBarber === barber.id, anyBarber);
 
-  const slotAt = (list: { startsAt: Date }[], minutes: number) =>
+  const slotAt = <T extends { startsAt: Date }>(list: T[], minutes: number) =>
     list.find(
       (s) =>
         s.startsAt.getHours() * 60 + s.startsAt.getMinutes() === minutes,
@@ -194,12 +194,12 @@ async function main() {
     durationMin: 30,
   });
   check(
-    "tablero día: oculta ocupados (8:00, 9:00, 9:30) y sigue 30 min después del fin (10:30)",
+    "tablero día: oculta ocupados (8:00, 9:00, 9:30) y retoma al terminar (8:30 y 10:00)",
     !slotAt(daySlotsAfter, 8 * 60) &&
+      !!slotAt(daySlotsAfter, 8 * 60 + 30) &&
       !slotAt(daySlotsAfter, 9 * 60) &&
       !slotAt(daySlotsAfter, 9 * 60 + 30) &&
-      !slotAt(daySlotsAfter, 10 * 60) &&
-      !!slotAt(daySlotsAfter, 10 * 60 + 30),
+      !!slotAt(daySlotsAfter, 10 * 60),
   );
 
   let overlapRejected = false;
@@ -378,8 +378,9 @@ async function main() {
       keptPast.endsAt.getTime() === yesterday.getTime() + 45 * 60000,
   );
 
-  // 7e. "Calcular cada X min" en flujo: turno de 40 min a las 9:00 (termina
-  //     9:40) con paso 60 → el próximo horario se cuenta desde el fin: 10:40.
+  // 7e. "Calcular cada X min" = duración estimada de cada horario, en cadena:
+  //     turno de 40 min a las 9:00 (termina 9:40) con estimación de 60 min →
+  //     el próximo horario es 9:40–10:40 (no 10:00 ni 10:40).
   const flowDate = new Date(testDate);
   flowDate.setDate(flowDate.getDate() + 1);
   flowDate.setHours(12, 0, 0, 0);
@@ -408,10 +409,16 @@ async function main() {
     date: flowDate,
     durationMin: 60,
   });
+  const flow940 = slotAt(flowSlots, 9 * 60 + 40);
   check(
-    "calcular cada 60: turno 9:00–9:40 → próximo horario 10:40 (no 10:00)",
-    !!slotAt(flowSlots, 10 * 60 + 40) &&
-      !!slotAt(flowSlots, 11 * 60 + 40) &&
+    "calcular cada 60: turno 9:00–9:40 → próximo horario 9:40–10:40 (60 min)",
+    flowSlots.length > 0 &&
+      flowSlots.every(
+        (s) => s.endsAt.getTime() - s.startsAt.getTime() === 60 * 60000,
+      ) &&
+      flow940?.endsAt.getHours() === 10 &&
+      flow940?.endsAt.getMinutes() === 40 &&
+      !!slotAt(flowSlots, 10 * 60 + 40) &&
       !slotAt(flowSlots, 9 * 60) &&
       !slotAt(flowSlots, 10 * 60) &&
       !slotAt(flowSlots, 11 * 60),

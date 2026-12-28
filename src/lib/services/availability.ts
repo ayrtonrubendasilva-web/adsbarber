@@ -16,10 +16,11 @@ type SlotOptions = {
   /** Cada cuántos minutos se generan inicios candidatos (por defecto 15). */
   stepMinutes?: number;
   /**
-   * Si es true, cuando un horario candidato choca con un turno existente, el
-   * siguiente se calcula `stepMinutes` después de que termina ese turno (y de
-   * ahí en adelante). Con descansos o bloqueos, se salta al final del descanso
-   * o bloqueo. Pensado para el cálculo "Calcular cada X min" de la agenda.
+   * Si es true, los horarios se generan en cadena: cada uno dura
+   * `serviceDurationMin` y el siguiente empieza donde termina el anterior. Si un
+   * candidato choca con un turno existente, se salta al final de ese turno; con
+   * descansos o bloqueos, al final del descanso o bloqueo. Pensado para el
+   * cálculo "Calcular cada X min" de la agenda.
    */
   flowAfterAppointments?: boolean;
 };
@@ -106,11 +107,11 @@ async function slotsForBarber(
   // Grilla de inicios (cada `stepMinutes`, por defecto 15) + horario puntual a incluir
   const step = opts.stepMinutes ?? STEP_MIN;
 
-  // Modo "flujo": los inicios avanzan cada `step` minutos, pero al chocar con un
-  // turno existente el siguiente candidato se cuenta `step` minutos desde el fin
-  // de ese turno (p. ej. turno 9:00–9:40 con paso 60 → próximo 10:40).
+  // Modo "flujo": los horarios se generan en cadena (cada uno dura la duración
+  // estimada y el siguiente arranca donde termina el anterior). Si un candidato
+  // choca con un turno existente, el siguiente arranca cuando ese turno termina
+  // (p. ej. turno 9:00–9:40 con estimación de 60 min → próximo 9:40–10:40).
   if (opts.flowAfterAppointments) {
-    const gapStep = Math.max(step, gap);
     const breakStart = wh.breakStartMinutes;
     const breakEnd = wh.breakEndMinutes;
     const blockIntervals = blocks
@@ -144,7 +145,7 @@ async function slotsForBarber(
       }
       for (const a of apptIntervals) {
         if (a.start < m + serviceDurationMin + gap && a.end + gap > m) {
-          jump = Math.max(jump, a.end + gapStep);
+          jump = Math.max(jump, a.end + gap);
         }
       }
       if (jump > m) {
@@ -307,9 +308,10 @@ export type FreeSlot = Slot & { barberId: string };
  * - Si se indica `barberId`, calcula solo para ese barbero.
  * - Si no, une la disponibilidad de todos los barberos activos (cada bloque
  *   queda asociado al primer barbero que puede atenderlo).
- * - La grilla avanza cada `stepMinutes` (por defecto igual a `durationMin`).
- * - Si un horario choca con un turno existente, el siguiente se calcula
- *   `stepMinutes` después de que termina ese turno.
+ * - Cada horario dura `durationMin` y se generan en cadena cada `stepMinutes`
+ *   (por defecto `stepMinutes` = `durationMin`).
+ * - Si un horario choca con un turno existente, el siguiente empieza cuando
+ *   termina ese turno (sin huecos extra).
  */
 export async function getDayFreeSlots(params: {
   tenantId: string;

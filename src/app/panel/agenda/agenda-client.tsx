@@ -1257,7 +1257,8 @@ function BookDialog({
   const durationValid =
     Number.isInteger(durationMin) && durationMin >= 5 && durationMin <= 480;
 
-  // Paso 1: horarios libres del día elegido, en bloques de `stepMin` minutos.
+  // Paso 1: horarios libres del día elegido, estimados en bloques de `stepMin`
+  // minutos y encadenados (si hay un turno, el siguiente empieza al terminar).
   const {
     slots: daySlots,
     loading: daySlotsLoading,
@@ -1424,8 +1425,8 @@ function BookDialog({
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Los horarios se calculan cada {stepMin} min. Si hay un turno agendado,
-                el siguiente horario se cuenta desde que termina.
+                Cada horario se estima de {stepMin} min. Si hay un turno agendado, el
+                siguiente empieza cuando termina.
               </p>
             )}
 
