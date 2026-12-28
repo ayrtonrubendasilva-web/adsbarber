@@ -1,6 +1,10 @@
 "use server";
 
-import { requireTenantActionUser } from "@/lib/access";
+import {
+  requireTenantActionUser,
+  getBarberIdForUser,
+  assertBarberOwnsAppointment,
+} from "@/lib/access";
 import { AppError, run, type ActionResult } from "@/lib/errors";
 import {
   createAppointment,
@@ -22,6 +26,10 @@ export async function createAppointmentAction(
       throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
     const d = parsed.data;
 
+    // Un barbero solo puede agendar para sí mismo.
+    const ownBarberId = await getBarberIdForUser(user);
+    const barberId = ownBarberId ?? d.barberId;
+
     const [h, m] = d.time.split(":").map(Number);
     const startsAt = parseDateKey(d.date);
     startsAt.setHours(h, m, 0, 0);
@@ -30,7 +38,7 @@ export async function createAppointmentAction(
       tenantId: user.tenantId!,
       customerId: d.customerId,
       serviceId: d.serviceId,
-      barberId: d.barberId,
+      barberId,
       startsAt,
       source: "MANUAL",
       notes: d.notes,
@@ -50,6 +58,12 @@ export async function rescheduleAppointmentAction(input: {
 }): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    await assertBarberOwnsAppointment(user, input.id);
+
+    // Un barbero no puede reasignar el turno a otro barbero.
+    const ownBarberId = await getBarberIdForUser(user);
+    const barberId = ownBarberId ?? input.barberId;
+
     let startsAt: Date | undefined;
     if (input.date && input.time) {
       const [h, m] = input.time.split(":").map(Number);
@@ -61,7 +75,7 @@ export async function rescheduleAppointmentAction(input: {
       appointmentId: input.id,
       startsAt,
       serviceId: input.serviceId,
-      barberId: input.barberId,
+      barberId,
       notes: input.notes,
       userId: user.id,
     });
@@ -75,6 +89,7 @@ export async function setAppointmentStatusAction(input: {
 }): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    await assertBarberOwnsAppointment(user, input.id);
     await setAppointmentStatus({
       tenantId: user.tenantId!,
       appointmentId: input.id,
@@ -92,6 +107,7 @@ export async function completeAppointmentAction(input: {
 }): Promise<ActionResult<{ rewardCreated: boolean }>> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    await assertBarberOwnsAppointment(user, input.id);
     const result = await completeAppointment({
       tenantId: user.tenantId!,
       appointmentId: input.id,

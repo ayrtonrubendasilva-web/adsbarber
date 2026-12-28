@@ -1,11 +1,11 @@
 import { UserCog } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireAdmin } from "@/lib/access";
 import { PageHeader } from "@/components/page-header";
 import { BarbersClient } from "./barbers-client";
 
 export default async function BarbersPage() {
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireAdmin();
 
   const [barbers, services] = await Promise.all([
     prisma.barber.findMany({

@@ -63,3 +63,44 @@ export async function requireTenantActionUser(): Promise<CurrentUser> {
     throw new AppError("La barbería está suspendida.", 403);
   return user;
 }
+
+/** Requiere rol ADMIN dentro de la barbería (redirige al panel si es barbero). */
+export async function requireAdmin(): Promise<{
+  user: CurrentUser;
+  tenant: Tenant;
+}> {
+  const result = await requireTenantUser();
+  if (result.user.role !== "ADMIN") redirect("/panel");
+  return result;
+}
+
+/**
+ * Devuelve el barberId del usuario si es BARBER (para scopear sus acciones),
+ * o null si es ADMIN (sin restricción).
+ */
+export async function getBarberIdForUser(
+  user: CurrentUser,
+): Promise<string | null> {
+  if (user.role !== "BARBER") return null;
+  if (!user.tenantId) throw new AppError("No tenés una barbería asignada.", 403);
+  const barber = await prisma.barber.findFirst({
+    where: { tenantId: user.tenantId, userId: user.id },
+  });
+  if (!barber) throw new AppError("No tenés un perfil de barbero asignado.", 403);
+  return barber.id;
+}
+
+/** Verifica que un BARBER solo opere sus propios turnos (no aplica a ADMIN). */
+export async function assertBarberOwnsAppointment(
+  user: CurrentUser,
+  appointmentId: string,
+): Promise<void> {
+  if (user.role !== "BARBER") return;
+  const barberId = await getBarberIdForUser(user);
+  const appt = await prisma.appointment.findFirst({
+    where: { id: appointmentId, tenantId: user.tenantId! },
+  });
+  if (!appt || appt.barberId !== barberId) {
+    throw new AppError("No podés operar turnos de otros barberos.", 403);
+  }
+}

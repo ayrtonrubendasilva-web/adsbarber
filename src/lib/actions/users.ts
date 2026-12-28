@@ -84,6 +84,18 @@ export async function updateUser(input: UpdateUserInput): Promise<ActionResult> 
     const target = await prisma.user.findUnique({ where: { id: d.id } });
     if (!target) throw new AppError("Usuario no encontrado.", 404);
 
+    if (target.id === actor.id && d.role !== "SUPERADMIN") {
+      throw new AppError("No podés cambiar tu propio rol.", 400);
+    }
+    if (target.role === "SUPERADMIN" && d.role !== "SUPERADMIN") {
+      const superadmins = await prisma.user.count({
+        where: { role: "SUPERADMIN", status: "ACTIVE" },
+      });
+      if (superadmins <= 1) {
+        throw new AppError("No se puede quitar el rol al último superadmin.", 400);
+      }
+    }
+
     const dup = await prisma.user.findFirst({
       where: { email: d.email.toLowerCase(), id: { not: d.id } },
     });
@@ -121,6 +133,10 @@ export async function setUserStatus(
 
     const target = await prisma.user.findUnique({ where: { id } });
     if (!target) throw new AppError("Usuario no encontrado.", 404);
+
+    if (id === actor.id && status === "INACTIVE") {
+      throw new AppError("No podés desactivar tu propia cuenta.", 400);
+    }
 
     // Un admin de barbería solo puede desactivar barberos de su propio tenant
     if (actor.role === "ADMIN") {

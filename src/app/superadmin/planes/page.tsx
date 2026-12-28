@@ -31,6 +31,14 @@ export default async function PlansPage() {
     _count: p._count,
   }));
 
+  const subscriptionRows = subscriptions.map((s) => ({
+    id: s.id,
+    planName: s.planName,
+    status: s.status,
+    tenant: s.tenant,
+    plan: s.plan,
+  }));
+
   return (
     <div className="animate-fade-in">
       <PageHeader
@@ -38,7 +46,7 @@ export default async function PlansPage() {
         description="Estructura de planes y suscripciones (sin cobros)."
         icon={CreditCard}
       />
-      <PlansClient plans={planRows} tenants={tenants} subscriptions={subscriptions} />
+      <PlansClient plans={planRows} tenants={tenants} subscriptions={subscriptionRows} />
     </div>
   );
 }

@@ -30,7 +30,8 @@ export async function createBarber(input: BarberInput): Promise<ActionResult> {
     if (await prisma.user.findUnique({ where: { email } }))
       throw new AppError("Ya existe un usuario con ese email.");
 
-    const passwordHash = await hashPassword(d.password ?? "cambiar123");
+    if (!d.password) throw new AppError("Contraseña requerida.");
+    const passwordHash = await hashPassword(d.password);
 
     const serviceIds = await validateServiceIds(tenantId, d.serviceIds);
 

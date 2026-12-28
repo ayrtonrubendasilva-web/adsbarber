@@ -38,6 +38,10 @@ export async function savePlan(input: {
       .filter(Boolean);
 
     if (d.id) {
+      const dup = await prisma.plan.findFirst({
+        where: { name: d.name, id: { not: d.id } },
+      });
+      if (dup) throw new AppError("Ya existe un plan con ese nombre.");
       await prisma.plan.update({
         where: { id: d.id },
         data: {

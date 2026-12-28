@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BarChart3, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireAdmin } from "@/lib/access";
 import { PageHeader, StatCard } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ export default async function StatsPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireAdmin();
   const sp = await searchParams;
 
   const now = new Date();

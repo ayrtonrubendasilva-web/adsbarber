@@ -1,12 +1,12 @@
 import { Scissors } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireAdmin } from "@/lib/access";
 import { toNumber } from "@/lib/utils";
 import { PageHeader } from "@/components/page-header";
 import { ServicesClient } from "./services-client";
 
 export default async function ServicesPage() {
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireAdmin();
 
   const services = await prisma.service.findMany({
     where: { tenantId: tenant.id },

@@ -54,12 +54,14 @@ async function main() {
   });
   await prisma.loyaltyCard.create({ data: { tenantId: tenant.id, customerId: customer.id } });
 
-  // 4. Horario laboral (hoy, 8:00 - 20:00)
-  const today = new Date();
+  // 4. Horario laboral (mañana, 8:00 - 20:00, para que siempre haya turnos)
+  const testDate = new Date();
+  testDate.setDate(testDate.getDate() + 1);
+  testDate.setHours(12, 0, 0, 0);
   await prisma.workingHours.create({
     data: {
       tenantId: tenant.id,
-      dayOfWeek: today.getDay(),
+      dayOfWeek: testDate.getDay(),
       openMinutes: 8 * 60,
       closeMinutes: 20 * 60,
     },
@@ -69,7 +71,7 @@ async function main() {
   const slots = await getAvailableSlots({
     tenantId: tenant.id,
     serviceDurationMin: 30,
-    date: today,
+    date: testDate,
   });
   check("getAvailableSlots devuelve horarios", slots.length > 0, slots.length);
   const firstSlot = slots[0];
@@ -163,7 +165,7 @@ async function main() {
 
   // 12. Reasignación de turno
   if (slots.length >= 2) {
-    const newSlot = slots[1];
+    const newSlot = slots[slots.length - 1]; // último slot libre (lejos del primero)
     const appt2 = await createAppointment({
       tenantId: tenant.id,
       customerId: customer.id,
@@ -173,14 +175,15 @@ async function main() {
       source: "MANUAL",
       userId: admin.id,
     });
+    const target = new Date(newSlot.startsAt.getTime() + 30 * 60000);
     await rescheduleAppointment({
       tenantId: tenant.id,
       appointmentId: appt2.id,
-      startsAt: new Date(newSlot.startsAt.getTime() + 60 * 60000),
+      startsAt: target,
       userId: admin.id,
     });
     const moved = await prisma.appointment.findUnique({ where: { id: appt2.id } });
-    check("reasignar turno cambia la hora", moved?.startsAt.getTime() === newSlot.startsAt.getTime() + 60 * 60000);
+    check("reasignar turno cambia la hora", moved?.startsAt.getTime() === target.getTime());
   } else {
     check("reasignar turno cambia la hora (sin suficientes slots)", true);
   }

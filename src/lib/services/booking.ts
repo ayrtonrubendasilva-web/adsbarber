@@ -8,6 +8,26 @@ import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { logAudit } from "./audit";
 
+/** Detecta errores de serialización de Prisma (conflicto bajo concurrencia). */
+function isP2034(e: unknown): boolean {
+  return (
+    e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034"
+  );
+}
+
+/** Reintenta la transacción ante un conflicto de serialización (doble reserva). */
+async function withSerializableRetry<T>(fn: () => Promise<T>): Promise<T> {
+  const MAX = 3;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (attempt < MAX && isP2034(e)) continue;
+      throw e;
+    }
+  }
+}
+
 /** Verifica que no exista superposición para un barbero (estado activo). */
 async function assertNoOverlap(
   tx: Prisma.TransactionClient,
@@ -80,31 +100,33 @@ export async function createAppointment(input: {
         : "PENDING"
       : "CONFIRMED";
 
-  const appointment = await prisma.$transaction(
-    async (tx) => {
-      await assertNoOverlap(tx, {
-        tenantId: input.tenantId,
-        barberId: input.barberId,
-        startsAt: input.startsAt,
-        endsAt,
-      });
-      return tx.appointment.create({
-        data: {
+  const appointment = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await assertNoOverlap(tx, {
           tenantId: input.tenantId,
-          customerId: input.customerId,
-          serviceId: input.serviceId,
           barberId: input.barberId,
           startsAt: input.startsAt,
           endsAt,
-          price: service.price,
-          durationMin: service.durationMin,
-          status,
-          source: input.source,
-          notes: input.notes,
-        },
-      });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        });
+        return tx.appointment.create({
+          data: {
+            tenantId: input.tenantId,
+            customerId: input.customerId,
+            serviceId: input.serviceId,
+            barberId: input.barberId,
+            startsAt: input.startsAt,
+            endsAt,
+            price: service.price,
+            durationMin: service.durationMin,
+            status,
+            source: input.source,
+            notes: input.notes,
+          },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
   );
 
   await logAudit({
@@ -152,31 +174,46 @@ export async function rescheduleAppointment(input: {
     if (!barber?.active) throw new AppError("El barbero no acepta reservas.", 400);
   }
 
+  // En modalidad múltiple, el barbero debe realizar el servicio.
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: input.tenantId },
+  });
+  if (tenant?.modality === "MULTIPLE") {
+    const assigned = await prisma.barberService.findFirst({
+      where: { barberId, serviceId },
+    });
+    if (!assigned) {
+      throw new AppError("El barbero seleccionado no realiza ese servicio.", 400);
+    }
+  }
+
   const endsAt = new Date(startsAt.getTime() + service.durationMin * 60000);
 
-  const updated = await prisma.$transaction(
-    async (tx) => {
-      await assertNoOverlap(tx, {
-        tenantId: input.tenantId,
-        barberId,
-        startsAt,
-        endsAt,
-        excludeId: appt.id,
-      });
-      return tx.appointment.update({
-        where: { id: appt.id },
-        data: {
+  const updated = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await assertNoOverlap(tx, {
+          tenantId: input.tenantId,
+          barberId,
           startsAt,
           endsAt,
-          serviceId,
-          barberId,
-          durationMin: service.durationMin,
-          price: service.price,
-          ...(input.notes !== undefined ? { notes: input.notes } : {}),
-        },
-      });
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          excludeId: appt.id,
+        });
+        return tx.appointment.update({
+          where: { id: appt.id },
+          data: {
+            startsAt,
+            endsAt,
+            serviceId,
+            barberId,
+            durationMin: service.durationMin,
+            price: service.price,
+            ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
   );
 
   await logAudit({
@@ -214,6 +251,9 @@ export async function setAppointmentStatus(input: {
   if (!appt) throw new AppError("Turno no encontrado.", 404);
   if (appt.status === "COMPLETED") {
     throw new AppError("Este turno ya fue finalizado.", 400);
+  }
+  if (appt.status === "CANCELLED" || appt.status === "NO_SHOW") {
+    throw new AppError("No se puede modificar un turno cancelado o ausente.", 400);
   }
 
   const updated = await prisma.appointment.update({

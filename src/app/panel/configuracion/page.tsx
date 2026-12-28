@@ -1,12 +1,12 @@
 import { Settings } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireAdmin } from "@/lib/access";
 import { getTenantSettings } from "@/lib/services/settings";
 import { PageHeader } from "@/components/page-header";
 import { SettingsClient } from "./settings-client";
 
 export default async function ConfigPage() {
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireAdmin();
   const settings = await getTenantSettings(tenant.id);
 
   const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";

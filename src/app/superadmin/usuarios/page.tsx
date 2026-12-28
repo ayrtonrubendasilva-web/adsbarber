@@ -7,7 +7,16 @@ export default async function UsersPage() {
   const [users, tenants] = await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "desc" },
-      include: { tenant: { select: { id: true, name: true } } },
+      select: {
+        id: true,
+        name: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        role: true,
+        status: true,
+        tenant: { select: { id: true, name: true } },
+      },
     }),
     prisma.tenant.findMany({
       orderBy: { name: "asc" },

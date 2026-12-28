@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/access";
 import { toNumber } from "@/lib/utils";
 
 function csvEscape(v: string | number): string {
@@ -10,8 +10,8 @@ function csvEscape(v: string | number): string {
 }
 
 export async function GET(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.tenantId) {
+  const user = await getCurrentUser();
+  if (!user?.tenantId) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
 
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   };
 
   const visits = await prisma.visit.findMany({
-    where: { tenantId: session.tenantId, date: range },
+    where: { tenantId: user.tenantId, date: range },
     include: { customer: true, barber: { include: { user: true } } },
     orderBy: { date: "asc" },
   });
