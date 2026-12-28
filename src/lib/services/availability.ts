@@ -1,0 +1,203 @@
+import { prisma } from "@/lib/prisma";
+import { toDateKey, minutesToTime } from "@/lib/utils";
+import { getTenantSettings } from "./settings";
+
+export type Slot = { startsAt: Date; endsAt: Date };
+
+const STEP_MIN = 15;
+
+/** Barberos activos de una barbería; opcionalmente filtrados por servicio. */
+export async function getActiveBarbers(tenantId: string, serviceId?: string) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { modality: true },
+  });
+  // En modalidad individual, el único barbero realiza todos los servicios.
+  const filterByService = tenant?.modality === "MULTIPLE" && !!serviceId;
+
+  return prisma.barber.findMany({
+    where: {
+      tenantId,
+      active: true,
+      ...(filterByService ? { services: { some: { serviceId } } } : {}),
+    },
+    include: { user: { select: { name: true, lastName: true, avatarUrl: true } } },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+  });
+}
+
+async function slotsForBarber(
+  tenantId: string,
+  barberId: string,
+  serviceDurationMin: number,
+  date: Date,
+  settings: Awaited<ReturnType<typeof getTenantSettings>>,
+): Promise<Slot[]> {
+  const day = date.getDay();
+
+  const specific = await prisma.workingHours.findFirst({
+    where: { tenantId, barberId, dayOfWeek: day },
+  });
+  const general = await prisma.workingHours.findFirst({
+    where: { tenantId, barberId: null, dayOfWeek: day },
+  });
+  const wh = specific ?? general;
+  if (!wh) return [];
+
+  const dateKey = toDateKey(date);
+
+  const blocks = await prisma.scheduleBlock.findMany({
+    where: {
+      tenantId,
+      date: dateKey,
+      OR: [{ barberId }, { barberId: null }],
+    },
+  });
+
+  // Día completo no laborable (feriado / vacaciones)
+  if (blocks.some((b) => b.type !== "BLOCK")) return [];
+
+  const startOfDay = new Date(date);
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(date);
+  endOfDay.setHours(23, 59, 59, 999);
+
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      tenantId,
+      barberId,
+      startsAt: { lt: endOfDay },
+      endsAt: { gt: startOfDay },
+      status: { notIn: ["CANCELLED", "NO_SHOW"] },
+    },
+  });
+
+  const gap = settings.slotGapMin;
+  const now = new Date();
+  const minAdvance = new Date(
+    now.getTime() + settings.minAdvanceHours * 3600 * 1000,
+  );
+  const maxAdvance = new Date(now);
+  maxAdvance.setDate(maxAdvance.getDate() + settings.maxAdvanceDays);
+
+  const slots: Slot[] = [];
+
+  for (
+    let m = wh.openMinutes;
+    m + serviceDurationMin <= wh.closeMinutes;
+    m += STEP_MIN
+  ) {
+    const s = new Date(date);
+    s.setHours(0, 0, 0, 0);
+    s.setMinutes(m);
+    const e = new Date(date);
+    e.setHours(0, 0, 0, 0);
+    e.setMinutes(m + serviceDurationMin);
+
+    if (s < minAdvance) continue;
+    if (s > maxAdvance) break;
+
+    // Descanso
+    if (wh.breakStartMinutes != null && wh.breakEndMinutes != null) {
+      if (
+        m + serviceDurationMin > wh.breakStartMinutes &&
+        m < wh.breakEndMinutes
+      )
+        continue;
+    }
+
+    // Bloqueos puntuales
+    const inBlock = blocks.some(
+      (b) =>
+        b.type === "BLOCK" &&
+        b.startMinutes != null &&
+        b.endMinutes != null &&
+        m + serviceDurationMin > b.startMinutes &&
+        m < b.endMinutes,
+    );
+    if (inBlock) continue;
+
+    // Superposición con turnos existentes (considerando el gap)
+    const conflict = appointments.some(
+      (a) =>
+        a.startsAt.getTime() < e.getTime() + gap * 60000 &&
+        a.endsAt.getTime() + gap * 60000 > s.getTime(),
+    );
+    if (conflict) continue;
+
+    slots.push({ startsAt: s, endsAt: e });
+  }
+
+  return slots;
+}
+
+/** Horarios disponibles para una fecha, para un barbero o en general. */
+export async function getAvailableSlots(params: {
+  tenantId: string;
+  serviceDurationMin: number;
+  date: Date;
+  barberId?: string;
+  serviceId?: string;
+}): Promise<Slot[]> {
+  const settings = await getTenantSettings(params.tenantId);
+
+  let barberIds: string[];
+  if (params.barberId) {
+    barberIds = [params.barberId];
+  } else {
+    const barbers = await getActiveBarbers(params.tenantId, params.serviceId);
+    barberIds = barbers.map((b) => b.id);
+  }
+
+  if (barberIds.length === 0) return [];
+
+  const all = await Promise.all(
+    barberIds.map((id) =>
+      slotsForBarber(
+        params.tenantId,
+        id,
+        params.serviceDurationMin,
+        params.date,
+        settings,
+      ),
+    ),
+  );
+
+  // Unión de horarios (deduplicado por hora de inicio)
+  const map = new Map<string, Slot>();
+  for (const list of all) {
+    for (const slot of list) {
+      map.set(minutesToTime(slot.startsAt.getHours() * 60 + slot.startsAt.getMinutes()), slot);
+    }
+  }
+  return [...map.values()].sort(
+    (a, b) => a.startsAt.getTime() - b.startsAt.getTime(),
+  );
+}
+
+/** Determina qué barbero atiende un horario (para reservas "cualquier barbero"). */
+export async function findBarberForSlot(
+  tenantId: string,
+  serviceId: string,
+  slot: Slot,
+): Promise<string | null> {
+  const settings = await getTenantSettings(tenantId);
+  const barbers = await getActiveBarbers(tenantId, serviceId);
+  for (const barber of barbers) {
+    const slots = await slotsForBarber(
+      tenantId,
+      barber.id,
+      (slot.endsAt.getTime() - slot.startsAt.getTime()) / 60000,
+      slot.startsAt,
+      settings,
+    );
+    if (
+      slots.some(
+        (s) => s.startsAt.getTime() === slot.startsAt.getTime(),
+      )
+    ) {
+      return barber.id;
+    }
+  }
+  return null;
+}

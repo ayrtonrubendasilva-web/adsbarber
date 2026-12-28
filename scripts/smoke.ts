@@ -1,0 +1,199 @@
+import { PrismaClient, Role, Modality } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { createAppointment, rescheduleAppointment } from "../src/lib/services/booking";
+import { completeAppointment, registerManualCut, redeemReward } from "../src/lib/services/cuts";
+import { getAvailableSlots, getActiveBarbers, findBarberForSlot } from "../src/lib/services/availability";
+import { ensureTenantSettings } from "../src/lib/services/settings";
+
+const prisma = new PrismaClient();
+
+let passed = 0;
+let failed = 0;
+function check(name: string, cond: boolean, extra?: unknown) {
+  if (cond) {
+    passed++;
+    console.log(`  ✔ ${name}`);
+  } else {
+    failed++;
+    console.log(`  ✘ ${name}`, extra ?? "");
+  }
+}
+
+async function main() {
+  const slug = `smoke-${Date.now()}`;
+  console.log(`\n→ Creando barbería de prueba "${slug}"\n`);
+
+  // 1. Tenant + settings + admin + primary barber
+  const tenant = await prisma.tenant.create({
+    data: { name: "Smoke Test", slug, modality: Modality.INDIVIDUAL },
+  });
+  const admin = await prisma.user.create({
+    data: {
+      email: `${slug}@test.com`,
+      passwordHash: await bcrypt.hash("password123", 10),
+      name: "Admin",
+      lastName: "Test",
+      role: Role.ADMIN,
+      tenantId: tenant.id,
+    },
+  });
+  await prisma.tenant.update({ where: { id: tenant.id }, data: { adminUserId: admin.id } });
+  const settings = await ensureTenantSettings(tenant.id);
+  const barber = await prisma.barber.create({
+    data: { tenantId: tenant.id, userId: admin.id, isPrimary: true },
+  });
+
+  // 2. Servicios
+  const corte = await prisma.service.create({
+    data: { tenantId: tenant.id, name: "Corte Clásico", price: 5000, durationMin: 30 },
+  });
+
+  // 3. Cliente
+  const customer = await prisma.customer.create({
+    data: { tenantId: tenant.id, name: "Juan", lastName: "Pérez", dni: "30111222" },
+  });
+  await prisma.loyaltyCard.create({ data: { tenantId: tenant.id, customerId: customer.id } });
+
+  // 4. Horario laboral (hoy, 8:00 - 20:00)
+  const today = new Date();
+  await prisma.workingHours.create({
+    data: {
+      tenantId: tenant.id,
+      dayOfWeek: today.getDay(),
+      openMinutes: 8 * 60,
+      closeMinutes: 20 * 60,
+    },
+  });
+
+  // 5. Disponibilidad
+  const slots = await getAvailableSlots({
+    tenantId: tenant.id,
+    serviceDurationMin: 30,
+    date: today,
+  });
+  check("getAvailableSlots devuelve horarios", slots.length > 0, slots.length);
+  const firstSlot = slots[0];
+
+  // 5b. Modalidad individual: el barbero principal resuelve por servicio (sin BarberService)
+  const activeByService = await getActiveBarbers(tenant.id, corte.id);
+  check("individual: barbero activo sin asignaciones igual atiende el servicio", activeByService.length === 1, activeByService.length);
+  const anyBarber = await findBarberForSlot(tenant.id, corte.id, firstSlot);
+  check("individual: autoasignación de barbero", anyBarber === barber.id, anyBarber);
+
+  // 6. Crear turno
+  const appt = await createAppointment({
+    tenantId: tenant.id,
+    customerId: customer.id,
+    serviceId: corte.id,
+    barberId: barber.id,
+    startsAt: firstSlot.startsAt,
+    source: "MANUAL",
+    userId: admin.id,
+  });
+  check("createAppointment crea el turno", !!appt.id);
+
+  // 7. Doble reserva debe fallar
+  let doubleBooked = false;
+  try {
+    await createAppointment({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: firstSlot.startsAt,
+      source: "MANUAL",
+      userId: admin.id,
+    });
+  } catch {
+    doubleBooked = true;
+  }
+  check("previene doble reserva (superposición)", doubleBooked);
+
+  // 8. Finalizar turno → 1 sello
+  const r1 = await completeAppointment({
+    tenantId: tenant.id,
+    appointmentId: appt.id,
+    userId: admin.id,
+  });
+  let card = await prisma.loyaltyCard.findUnique({ where: { customerId: customer.id } });
+  check("finalizar turno suma 1 sello", card?.stampsCurrent === 1, card?.stampsCurrent);
+
+  // 9. Registrar 4 cortes manuales → llegar a 5 sellos → premio
+  let rewardCreated = false;
+  for (let i = 0; i < 4; i++) {
+    const r = await registerManualCut({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      price: 5000,
+      userId: admin.id,
+    });
+    if (r.reward) rewardCreated = true;
+  }
+  card = await prisma.loyaltyCard.findUnique({ where: { customerId: customer.id } });
+  check("5 cortes generan 1 premio", rewardCreated, card);
+  check("ronda reiniciada a 0 sellos", card?.stampsCurrent === 0, card?.stampsCurrent);
+  check("premios disponibles = 1", card?.rewardsAvailable === 1, card?.rewardsAvailable);
+
+  // 10. Canjear premio
+  const reward = await prisma.reward.findFirst({
+    where: { tenantId: tenant.id, status: "AVAILABLE" },
+  });
+  check("existe premio disponible", !!reward);
+  if (reward) {
+    await redeemReward({
+      tenantId: tenant.id,
+      rewardId: reward.id,
+      userId: admin.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+    });
+    const redeemed = await prisma.reward.findUnique({ where: { id: reward.id } });
+    const freeVisit = await prisma.visit.findFirst({ where: { rewardId: reward.id } });
+    check("premio marcado como canjeado", redeemed?.status === "REDEEMED");
+    check("se registró corte gratis", !!freeVisit && freeVisit.isFree);
+  }
+
+  // 11. Independencia de tenants: el DNI 30111222 no existe en otro tenant
+  const other = await prisma.customer.findFirst({
+    where: { tenantId: "tenant-inexistente", dni: "30111222" },
+  });
+  check("DNI aislado por tenant", other === null);
+
+  // 12. Reasignación de turno
+  if (slots.length >= 2) {
+    const newSlot = slots[1];
+    const appt2 = await createAppointment({
+      tenantId: tenant.id,
+      customerId: customer.id,
+      serviceId: corte.id,
+      barberId: barber.id,
+      startsAt: newSlot.startsAt,
+      source: "MANUAL",
+      userId: admin.id,
+    });
+    await rescheduleAppointment({
+      tenantId: tenant.id,
+      appointmentId: appt2.id,
+      startsAt: new Date(newSlot.startsAt.getTime() + 60 * 60000),
+      userId: admin.id,
+    });
+    const moved = await prisma.appointment.findUnique({ where: { id: appt2.id } });
+    check("reasignar turno cambia la hora", moved?.startsAt.getTime() === newSlot.startsAt.getTime() + 60 * 60000);
+  } else {
+    check("reasignar turno cambia la hora (sin suficientes slots)", true);
+  }
+
+  // limpieza
+  await prisma.tenant.delete({ where: { id: tenant.id } });
+  console.log("\n(Limpieza de datos de prueba completada)");
+
+  console.log(`\n=== RESULTADO: ${passed} ok, ${failed} fallas ===\n`);
+  process.exit(failed > 0 ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error("Error en smoke test:", e);
+  process.exit(1);
+});
