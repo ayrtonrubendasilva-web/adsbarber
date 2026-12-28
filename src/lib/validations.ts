@@ -113,14 +113,29 @@ export type BarberInput = z.infer<typeof barberSchema>;
 
 // ── Turnos ───────────────────────────────────────────────────
 
-export const appointmentCreateSchema = z.object({
-  customerId: z.string().min(1),
-  serviceId: z.string().min(1),
-  barberId: z.string().min(1),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  time: z.string().regex(/^\d{2}:\d{2}$/),
-  notes: z.string().trim().max(500).optional(),
+export const newCustomerSchema = z.object({
+  name: z.string().trim().min(2, "Nombre requerido").max(80),
+  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
+  dni: z.string().trim().min(4, "DNI requerido").max(20),
+  whatsapp: z.string().trim().max(40).optional(),
 });
+
+export type NewCustomerInput = z.infer<typeof newCustomerSchema>;
+
+export const appointmentCreateSchema = z
+  .object({
+    customerId: z.string().optional(),
+    newCustomer: newCustomerSchema.optional(),
+    serviceId: z.string().min(1),
+    barberId: z.string().min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: z.string().regex(/^\d{2}:\d{2}$/),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .refine((d) => d.customerId || d.newCustomer, {
+    message: "Seleccioná o registrá un cliente.",
+    path: ["customerId"],
+  });
 
 export type AppointmentCreateInput = z.infer<typeof appointmentCreateSchema>;
 
@@ -168,19 +183,3 @@ export const scheduleBlockSchema = z.object({
 });
 
 export type ScheduleBlockInput = z.infer<typeof scheduleBlockSchema>;
-
-// ── Reserva pública ──────────────────────────────────────────
-
-export const publicBookingSchema = z.object({
-  slug: z.string().min(2),
-  serviceId: z.string().min(1),
-  barberId: z.string().optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  time: z.string().regex(/^\d{2}:\d{2}$/),
-  name: z.string().trim().min(2, "Nombre requerido").max(80),
-  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
-  dni: z.string().trim().min(4, "DNI requerido").max(20),
-  whatsapp: z.string().trim().max(40).optional(),
-});
-
-export type PublicBookingInput = z.infer<typeof publicBookingSchema>;

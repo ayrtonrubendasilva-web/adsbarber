@@ -3,7 +3,7 @@ import { Star, Gift, CreditCard } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getTenantSettings } from "@/lib/services/settings";
 import { formatDate } from "@/lib/utils";
-import { RegisterForm, RequestCutForm } from "./fidelity-client";
+import { FidelityEntry, RegisterForm, StampRequestForm } from "./fidelity-client";
 
 export default async function PublicFidelityPage({
   params,
@@ -70,24 +70,11 @@ export default async function PublicFidelityPage({
         <h1 className="text-center text-2xl font-bold">Mi tarjeta de fidelización</h1>
 
         {!dni && (
-          <div className="mt-8">
+          <div className="mt-4">
             <p className="text-center text-sm text-muted-foreground">
-              Ingresá tu DNI para ver tus sellos y premios.
+              Registrate o ingresá con tu DNI para ver tus sellos y premios.
             </p>
-            <form method="GET" className="mt-4 flex gap-2">
-              <input
-                name="dni"
-                placeholder="DNI"
-                className="h-10 flex-1 rounded-md border border-input bg-card px-3 text-sm"
-                required
-              />
-              <button
-                type="submit"
-                className="rounded-md bg-brand px-4 text-sm font-medium text-brand-foreground hover:bg-brand/90"
-              >
-                Buscar
-              </button>
-            </form>
+            <FidelityEntry slug={slug} />
           </div>
         )}
 
@@ -96,7 +83,7 @@ export default async function PublicFidelityPage({
             <p className="text-center text-sm text-muted-foreground">
               No encontramos un cliente con ese DNI. ¡Registrate para empezar a sumar sellos!
             </p>
-            <RegisterForm slug={slug} dni={dni} />
+            <RegisterForm slug={slug} defaultDni={dni} />
           </div>
         )}
 
@@ -151,13 +138,13 @@ export default async function PublicFidelityPage({
               )}
             </div>
 
-            {/* Solicitar corte */}
+            {/* Solicitar sello */}
             <div className="rounded-2xl border bg-card p-6 shadow-sm">
-              <h2 className="font-semibold">Solicitar un corte</h2>
+              <h2 className="font-semibold">Solicitar un sello</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Avisanos que querés cortarte y tu barbero lo confirma.
+                Avisanos que querés sumar tu sello y tu barbero lo confirma.
               </p>
-              <RequestCutForm
+              <StampRequestForm
                 slug={slug}
                 dni={dni}
                 name={customer.name}

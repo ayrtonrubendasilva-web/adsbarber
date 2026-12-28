@@ -525,6 +525,11 @@ function CreateDialog({
   onDone: () => void;
 }) {
   const [customerId, setCustomerId] = useState("");
+  const [newCustomerMode, setNewCustomerMode] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newLastName, setNewLastName] = useState("");
+  const [newDni, setNewDni] = useState("");
+  const [newWhatsapp, setNewWhatsapp] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [barberId, setBarberId] = useState(data.barbers.find((b) => b.isPrimary)?.id ?? data.barbers[0]?.id ?? "");
   const [date, setDate] = useState(data.date);
@@ -537,13 +542,31 @@ function CreateDialog({
     : data.barbers.filter((b) => b.id === data.barberScopeId);
 
   async function submit() {
-    if (!customerId || !serviceId || !barberId || !time) {
-      toast.error("Completá todos los campos");
+    if (!serviceId || !barberId || !time) {
+      toast.error("Completá servicio, barbero, fecha y hora");
       return;
     }
+    if (newCustomerMode) {
+      if (!newName || !newLastName || !newDni) {
+        toast.error("Completá los datos del nuevo cliente");
+        return;
+      }
+    } else if (!customerId) {
+      toast.error("Seleccioná un cliente o registralo");
+      return;
+    }
+
     setBusy(true);
     const r = await createAppointmentAction({
-      customerId,
+      customerId: newCustomerMode ? undefined : customerId,
+      newCustomer: newCustomerMode
+        ? {
+            name: newName,
+            lastName: newLastName,
+            dni: newDni,
+            whatsapp: newWhatsapp || undefined,
+          }
+        : undefined,
       serviceId,
       barberId,
       date,
@@ -566,15 +589,46 @@ function CreateDialog({
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Cliente</Label>
-            <Select value={customerId} onValueChange={setCustomerId}>
-              <SelectTrigger><SelectValue placeholder="Seleccionar cliente" /></SelectTrigger>
-              <SelectContent>
-                {data.customers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.name} · {c.dni}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center justify-between">
+              <Label>Cliente</Label>
+              <button
+                type="button"
+                onClick={() => setNewCustomerMode((v) => !v)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                {newCustomerMode ? "Seleccionar existente" : "+ Registrar nuevo cliente"}
+              </button>
+            </div>
+
+            {newCustomerMode ? (
+              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">Nombre</Label>
+                  <Input value={newName} onChange={(e) => setNewName(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Apellido</Label>
+                  <Input value={newLastName} onChange={(e) => setNewLastName(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">DNI</Label>
+                  <Input value={newDni} onChange={(e) => setNewDni(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">WhatsApp (opcional)</Label>
+                  <Input value={newWhatsapp} onChange={(e) => setNewWhatsapp(e.target.value)} />
+                </div>
+              </div>
+            ) : (
+              <Select value={customerId} onValueChange={setCustomerId}>
+                <SelectTrigger><SelectValue placeholder="Seleccionar cliente" /></SelectTrigger>
+                <SelectContent>
+                  {data.customers.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>{c.name} · {c.dni}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <div className="space-y-2">
             <Label>Servicio</Label>

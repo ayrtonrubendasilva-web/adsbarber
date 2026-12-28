@@ -5,6 +5,7 @@ import {
   getBarberIdForUser,
   assertBarberOwnsAppointment,
 } from "@/lib/access";
+import { prisma } from "@/lib/prisma";
 import { AppError, run, type ActionResult } from "@/lib/errors";
 import {
   createAppointment,
@@ -26,6 +27,32 @@ export async function createAppointmentAction(
       throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
     const d = parsed.data;
 
+    // Cliente existente o alta en el momento
+    let customerId = d.customerId;
+    if (!customerId && d.newCustomer) {
+      const existing = await prisma.customer.findFirst({
+        where: { tenantId: user.tenantId!, dni: d.newCustomer.dni },
+      });
+      if (existing) throw new AppError("Ya existe un cliente con ese DNI.", 400);
+
+      const customer = await prisma.customer.create({
+        data: {
+          tenantId: user.tenantId!,
+          name: d.newCustomer.name,
+          lastName: d.newCustomer.lastName,
+          dni: d.newCustomer.dni,
+          whatsapp: d.newCustomer.whatsapp || null,
+        },
+      });
+      await prisma.loyaltyCard.upsert({
+        where: { customerId: customer.id },
+        update: {},
+        create: { tenantId: user.tenantId!, customerId: customer.id },
+      });
+      customerId = customer.id;
+    }
+    if (!customerId) throw new AppError("Seleccioná o registrá un cliente.", 400);
+
     // Un barbero solo puede agendar para sí mismo.
     const ownBarberId = await getBarberIdForUser(user);
     const barberId = ownBarberId ?? d.barberId;
@@ -36,7 +63,7 @@ export async function createAppointmentAction(
 
     await createAppointment({
       tenantId: user.tenantId!,
-      customerId: d.customerId,
+      customerId,
       serviceId: d.serviceId,
       barberId,
       startsAt,

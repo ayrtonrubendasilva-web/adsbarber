@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { CalendarDays, CreditCard, MapPin, Phone } from "lucide-react";
+import { CreditCard, MapPin, Phone } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
@@ -35,36 +35,21 @@ export default async function PublicLandingPage({
       <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-6 py-10 text-center">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{tenant.name}</h1>
         <p className="mt-3 max-w-md text-muted-foreground">
-          Reservá tu turno online o consultá tu tarjeta de fidelización.
+          Consultá tu tarjeta de fidelización, sumá sellos y canjeá premios.
         </p>
 
-        <div className="mt-8 grid w-full gap-4 sm:grid-cols-2">
-          <Card className="transition-shadow hover:shadow-md">
-            <CardContent className="flex flex-col items-center gap-3 p-6">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand/15 text-brand">
-                <CalendarDays className="h-6 w-6" />
-              </div>
-              <h2 className="font-semibold">Reservar turno</h2>
-              <p className="text-sm text-muted-foreground">Elegí servicio y horario.</p>
-              <Button asChild className="mt-2 w-full">
-                <Link href={`/b/${slug}/turnos`}>Reservar</Link>
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card className="transition-shadow hover:shadow-md">
-            <CardContent className="flex flex-col items-center gap-3 p-6">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand/15 text-brand">
-                <CreditCard className="h-6 w-6" />
-              </div>
-              <h2 className="font-semibold">Mi tarjeta</h2>
-              <p className="text-sm text-muted-foreground">Sellos y premios de fidelización.</p>
-              <Button asChild variant="outline" className="mt-2 w-full">
-                <Link href={`/b/${slug}/fidelizacion`}>Ver tarjeta</Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+        <Card className="mt-8 w-full max-w-sm transition-shadow hover:shadow-md">
+          <CardContent className="flex flex-col items-center gap-3 p-6">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand/15 text-brand">
+              <CreditCard className="h-6 w-6" />
+            </div>
+            <h2 className="font-semibold">Mi tarjeta</h2>
+            <p className="text-sm text-muted-foreground">Sellos y premios de fidelización.</p>
+            <Button asChild className="mt-2 w-full">
+              <Link href={`/b/${slug}/fidelizacion`}>Ver mi tarjeta</Link>
+            </Button>
+          </CardContent>
+        </Card>
       </section>
 
       <footer className="border-t py-6">

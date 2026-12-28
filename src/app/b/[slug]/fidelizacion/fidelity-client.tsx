@@ -2,11 +2,13 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { registerPublicCustomerAction, requestCutAction } from "@/lib/actions/public";
+import { UserPlus, Search } from "lucide-react";
+import { registerPublicCustomerAction, requestStampAction } from "@/lib/actions/public";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -15,20 +17,98 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export function RegisterForm({ slug, dni }: { slug: string; dni: string }) {
+/** Entrada a la tarjeta: registrarse o ingresar con DNI. */
+export function FidelityEntry({ slug }: { slug: string }) {
+  const [mode, setMode] = useState<"existing" | "new">("existing");
+
+  return (
+    <div className="mt-6">
+      <div className="mx-auto grid max-w-sm grid-cols-2 gap-2">
+        <button
+          onClick={() => setMode("existing")}
+          className={cn(
+            "flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors",
+            mode === "existing"
+              ? "border-brand bg-brand/10 text-brand"
+              : "hover:bg-accent",
+          )}
+        >
+          <Search className="h-4 w-4" /> Ya soy cliente
+        </button>
+        <button
+          onClick={() => setMode("new")}
+          className={cn(
+            "flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors",
+            mode === "new"
+              ? "border-brand bg-brand/10 text-brand"
+              : "hover:bg-accent",
+          )}
+        >
+          <UserPlus className="h-4 w-4" /> Registrarme
+        </button>
+      </div>
+
+      <div className="mx-auto mt-6 max-w-sm">
+        {mode === "existing" ? (
+          <div>
+            <p className="text-center text-sm text-muted-foreground">
+              Ingresá tu DNI para ver tus sellos y premios.
+            </p>
+            <form method="GET" className="mt-3 flex gap-2">
+              <input
+                name="dni"
+                placeholder="DNI"
+                className="h-10 flex-1 rounded-md border border-input bg-card px-3 text-sm"
+                required
+              />
+              <button
+                type="submit"
+                className="rounded-md bg-brand px-4 text-sm font-medium text-brand-foreground hover:bg-brand/90"
+              >
+                Buscar
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div>
+            <p className="text-center text-sm text-muted-foreground">
+              Registrate para empezar a sumar sellos.
+            </p>
+            <RegisterForm slug={slug} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function RegisterForm({
+  slug,
+  defaultDni = "",
+}: {
+  slug: string;
+  defaultDni?: string;
+}) {
   const [name, setName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [dni, setDni] = useState(defaultDni);
   const [whatsapp, setWhatsapp] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    if (!name || !lastName) {
-      toast.error("Completá nombre y apellido");
+    if (!name || !lastName || !dni) {
+      toast.error("Completá nombre, apellido y DNI");
       return;
     }
     setBusy(true);
     try {
-      await registerPublicCustomerAction({ slug, name, lastName, dni, whatsapp: whatsapp || undefined });
+      await registerPublicCustomerAction({
+        slug,
+        name,
+        lastName,
+        dni,
+        whatsapp: whatsapp || undefined,
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error al registrarte");
     } finally {
@@ -37,7 +117,7 @@ export function RegisterForm({ slug, dni }: { slug: string; dni: string }) {
   }
 
   return (
-    <div className="mt-4 space-y-3">
+    <div className="mt-3 space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-2">
           <Label>Nombre</Label>
@@ -48,9 +128,15 @@ export function RegisterForm({ slug, dni }: { slug: string; dni: string }) {
           <Input value={lastName} onChange={(e) => setLastName(e.target.value)} />
         </div>
       </div>
-      <div className="space-y-2">
-        <Label>WhatsApp (opcional)</Label>
-        <Input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label>DNI</Label>
+          <Input value={dni} onChange={(e) => setDni(e.target.value)} />
+        </div>
+        <div className="space-y-2">
+          <Label>WhatsApp (opcional)</Label>
+          <Input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
+        </div>
       </div>
       <Button className="w-full" onClick={submit} disabled={busy}>
         {busy ? <Spinner /> : null} Registrarme
@@ -59,7 +145,8 @@ export function RegisterForm({ slug, dni }: { slug: string; dni: string }) {
   );
 }
 
-export function RequestCutForm({
+/** El cliente solicita un sello (el barbero lo confirma). */
+export function StampRequestForm({
   slug,
   dni,
   name,
@@ -82,7 +169,7 @@ export function RequestCutForm({
       return;
     }
     setBusy(true);
-    const r = await requestCutAction({
+    const r = await requestStampAction({
       slug,
       dni,
       name,
@@ -99,7 +186,7 @@ export function RequestCutForm({
   if (sent) {
     return (
       <p className="mt-3 rounded-lg bg-success/10 p-3 text-sm text-success">
-        ¡Solicitud enviada! Tu barbero la confirmará en breve.
+        ¡Solicitud enviada! Tu barbero la confirmará y sumará tu sello.
       </p>
     );
   }
@@ -107,7 +194,7 @@ export function RequestCutForm({
   return (
     <div className="mt-3 space-y-3">
       <div className="space-y-2">
-        <Label>Servicio</Label>
+        <Label>¿Qué servicio te realizaste?</Label>
         <Select value={serviceId} onValueChange={setServiceId}>
           <SelectTrigger>
             <SelectValue placeholder="Seleccionar servicio" />
@@ -122,7 +209,7 @@ export function RequestCutForm({
         </Select>
       </div>
       <Button className="w-full" onClick={submit} disabled={busy}>
-        {busy ? <Spinner /> : null} Solicitar corte
+        {busy ? <Spinner /> : null} Solicitar sello
       </Button>
     </div>
   );

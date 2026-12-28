@@ -14,7 +14,7 @@ Plataforma **SaaS multi-tenant** para barberías: gestión de negocios, turnos, 
 | **Superadmin** | Dashboard global, gestión de barberías (crear/editar/suspender/eliminar), modalidad individual/múltiple, usuarios, planes comerciales y auditoría. |
 | **Panel de barbería** | Dashboard con KPIs y gráficos, agenda (día/semana/mes), clientes, barberos, servicios, fidelización, estadísticas y configuración. |
 | **Panel de barbero** | Agenda propia, confirmar/finalizar turnos, registrar cortes y canjear premios (según rol). |
-| **Página pública** | Reserva de turnos online (`/b/[slug]/turnos`) y tarjeta de fidelización por QR (`/b/[slug]/fidelizacion`). |
+| **Página pública** | Tarjeta de fidelización por QR (`/b/[slug]/fidelizacion`): el cliente se registra o ingresa con su DNI y solicita sellos. |
 | **Fidelización** | Sellos por corte confirmado, premio automático al completar la ronda, canje con corte gratis y auditoría. |
 | **QR exclusivo** | Cada barbería tiene su propio enlace y QR que identifica al tenant. |
 | **Multi-tenant** | DNI único por barbería, tarjetas/agendas independientes, aislamiento estricto. |
@@ -94,7 +94,7 @@ npm run build && npm run start   # producción
 3. Ingresar al **panel de la barbería** (`/panel`) con las credenciales del administrador.
 4. Configurar servicios, barberos (si es múltiple) y horarios.
 5. Compartir el enlace público `/b/[slug]` y su QR con los clientes.
-6. Los clientes reservan turnos o consultan su tarjeta de fidelización.
+6. Los clientes escanean el QR, se registran o ingresan con su DNI y consultan su tarjeta. Los turnos los agenda el barbero desde el panel.
 
 ---
 
@@ -122,7 +122,7 @@ src/
     (auth)/login        # login
     superadmin/         # panel global
     panel/              # panel de barbería/barbero
-    b/[slug]/           # página pública (turnos + fidelización)
+    b/[slug]/           # página pública (fidelización por QR)
     api/                # route handlers (export CSV)
   components/           # UI (shadcn) + layout + charts
   lib/
