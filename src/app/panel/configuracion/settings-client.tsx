@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Upload, Trash2, Plus, Save } from "lucide-react";
+import { Upload, Trash2, Plus, Save, Check } from "lucide-react";
 import {
   updateIdentityAction,
   updateLogoAction,
@@ -16,15 +16,21 @@ import {
   createScheduleBlock,
   deleteScheduleBlock,
 } from "@/lib/actions/settings";
-import { minutesToTime, timeToMinutes } from "@/lib/utils";
-import { DAY_NAMES } from "@/lib/constants";
+import { minutesToTime, timeToMinutes, cn } from "@/lib/utils";
+import { DAY_NAMES, DAY_NAMES_SHORT } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Select,
@@ -411,6 +417,10 @@ function LoyaltySection({ settings, onDone }: { settings: SettingsData; onDone: 
   );
 }
 
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DEFAULT_OPEN_MIN = 9 * 60;
+const DEFAULT_CLOSE_MIN = 18 * 60;
+
 function HoursSection({
   workingHours,
   barbers,
@@ -425,8 +435,24 @@ function HoursSection({
   const [barberId, setBarberId] = useState<string>("");
   const [busyDay, setBusyDay] = useState<number | null>(null);
 
+  // Cuando llegan los datos actualizados del servidor (o cambia el barbero),
+  // se limpia el estado de carga.
+  useEffect(() => {
+    setBusyDay(null);
+  }, [workingHours, barberId]);
+
+  // Respaldo por si el refresco no cambia las props.
+  useEffect(() => {
+    if (busyDay === null) return;
+    const t = setTimeout(() => setBusyDay(null), 8000);
+    return () => clearTimeout(t);
+  }, [busyDay]);
+
   const scoped = workingHours.filter((w) => (w.barberId ?? "") === barberId);
   const rowFor = (day: number) => scoped.find((w) => w.dayOfWeek === day);
+  const activeDays = DAY_ORDER.filter((day) => !!rowFor(day));
+  const isBarberScope = barberId !== "";
+  const anyBusy = busyDay !== null;
 
   async function saveRow(day: number, data: { open: string; close: string; breakStart: string; breakEnd: string }) {
     setBusyDay(day);
@@ -439,17 +465,47 @@ function HoursSection({
       breakStartMinutes: data.breakStart ? timeToMinutes(data.breakStart) : undefined,
       breakEndMinutes: data.breakEnd ? timeToMinutes(data.breakEnd) : undefined,
     });
-    setBusyDay(null);
     if (r.ok) {
       toast.success("Horario guardado");
       onDone();
-    } else toast.error(r.error);
+    } else {
+      setBusyDay(null);
+      toast.error(r.error);
+    }
+  }
+
+  async function toggleDay(day: number) {
+    const row = rowFor(day);
+    setBusyDay(day);
+    const r = row
+      ? await deleteWorkingHours(row.id)
+      : await saveWorkingHours({
+          barberId: barberId || null,
+          dayOfWeek: day,
+          openMinutes: DEFAULT_OPEN_MIN,
+          closeMinutes: DEFAULT_CLOSE_MIN,
+        });
+    if (r.ok) {
+      toast.success(
+        row
+          ? `${DAY_NAMES[day]} desactivado`
+          : `${DAY_NAMES[day]} activado (09:00 a 18:00)`,
+      );
+      onDone();
+    } else {
+      setBusyDay(null);
+      toast.error(r.error);
+    }
   }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Horarios de atención</CardTitle>
+        <CardDescription>
+          Elegí los días que trabaja {isBarberScope ? "el barbero" : "la barbería"} y
+          el horario de cada día.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {modality === "MULTIPLE" && (
@@ -467,25 +523,71 @@ function HoursSection({
           </div>
         )}
 
-        <div className="space-y-3">
-          {DAY_NAMES.map((name, day) => (
-            <DayRow
-              key={day}
-              name={name}
-              day={day}
-              row={rowFor(day)}
-              busy={busyDay === day}
-              onSave={(data) => saveRow(day, data)}
-              onDelete={async (id) => {
-                const r = await deleteWorkingHours(id);
-                if (r.ok) {
-                  toast.success("Horario eliminado");
-                  onDone();
-                }
-              }}
-            />
-          ))}
+        <div className="space-y-2.5 rounded-lg border bg-card/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label>
+              Días que trabaja {isBarberScope ? "el barbero" : "la barbería"}
+            </Label>
+            <span className="text-xs text-muted-foreground">
+              {activeDays.length} de 7 días activos
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {DAY_ORDER.map((day) => {
+              const active = !!rowFor(day);
+              const busy = busyDay === day;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`${active ? "Desactivar" : "Activar"} ${DAY_NAMES[day]}`}
+                  disabled={anyBusy}
+                  onClick={() => toggleDay(day)}
+                  className={cn(
+                    "flex h-10 min-w-[68px] items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                    active
+                      ? "border-brand bg-brand text-brand-foreground shadow-sm"
+                      : "border-dashed border-border text-muted-foreground hover:border-brand/50 hover:text-foreground",
+                  )}
+                >
+                  {busy ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : active ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : null}
+                  {DAY_NAMES_SHORT[day]}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {isBarberScope
+              ? "Los días sin horario propio de este barbero usan el horario general."
+              : "Tocá un día para activarlo o desactivarlo. Los días desactivados no se ofrecen para agendar turnos."}
+          </p>
         </div>
+
+        {activeDays.length === 0 ? (
+          <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+            {isBarberScope
+              ? "Este barbero no tiene horario propio; se usa el horario general."
+              : "No hay días activados. Activá al menos un día para poder agendar turnos."}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {activeDays.map((day) => (
+              <DayRow
+                key={`${barberId || "general"}-${day}-${rowFor(day)?.id ?? "none"}`}
+                name={DAY_NAMES[day]}
+                row={rowFor(day)!}
+                busy={busyDay === day}
+                disabled={anyBusy}
+                onSave={(data) => saveRow(day, data)}
+              />
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
@@ -493,42 +595,64 @@ function HoursSection({
 
 function DayRow({
   name,
-  day,
   row,
   busy,
+  disabled,
   onSave,
-  onDelete,
 }: {
   name: string;
-  day: number;
-  row: WH | undefined;
+  row: WH;
   busy: boolean;
+  disabled: boolean;
   onSave: (d: { open: string; close: string; breakStart: string; breakEnd: string }) => void;
-  onDelete: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(row ? minutesToTime(row.openMinutes) : "09:00");
-  const [close, setClose] = useState(row ? minutesToTime(row.closeMinutes) : "18:00");
-  const [breakStart, setBreakStart] = useState(row?.breakStartMinutes != null ? minutesToTime(row.breakStartMinutes) : "");
-  const [breakEnd, setBreakEnd] = useState(row?.breakEndMinutes != null ? minutesToTime(row.breakEndMinutes) : "");
+  const [open, setOpen] = useState(minutesToTime(row.openMinutes));
+  const [close, setClose] = useState(minutesToTime(row.closeMinutes));
+  const [breakStart, setBreakStart] = useState(row.breakStartMinutes != null ? minutesToTime(row.breakStartMinutes) : "");
+  const [breakEnd, setBreakEnd] = useState(row.breakEndMinutes != null ? minutesToTime(row.breakEndMinutes) : "");
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
       <span className="w-20 text-sm font-medium">{name}</span>
-      <Input type="time" value={open} onChange={(e) => setOpen(e.target.value)} className="w-28" />
+      <Input
+        type="time"
+        aria-label={`Apertura ${name}`}
+        value={open}
+        onChange={(e) => setOpen(e.target.value)}
+        className="w-28"
+      />
       <span className="text-muted-foreground">a</span>
-      <Input type="time" value={close} onChange={(e) => setClose(e.target.value)} className="w-28" />
+      <Input
+        type="time"
+        aria-label={`Cierre ${name}`}
+        value={close}
+        onChange={(e) => setClose(e.target.value)}
+        className="w-28"
+      />
       <span className="text-xs text-muted-foreground">Descanso</span>
-      <Input type="time" value={breakStart} onChange={(e) => setBreakStart(e.target.value)} className="w-28" />
-      <Input type="time" value={breakEnd} onChange={(e) => setBreakEnd(e.target.value)} className="w-28" />
+      <Input
+        type="time"
+        aria-label={`Inicio del descanso ${name}`}
+        value={breakStart}
+        onChange={(e) => setBreakStart(e.target.value)}
+        className="w-28"
+      />
+      <Input
+        type="time"
+        aria-label={`Fin del descanso ${name}`}
+        value={breakEnd}
+        onChange={(e) => setBreakEnd(e.target.value)}
+        className="w-28"
+      />
       <div className="ml-auto flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => onSave({ open, close, breakStart, breakEnd })} disabled={busy}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onSave({ open, close, breakStart, breakEnd })}
+          disabled={disabled}
+        >
           {busy ? <Spinner /> : "Guardar"}
         </Button>
-        {row && (
-          <Button size="sm" variant="ghost" onClick={() => onDelete(row.id)}>
-            <Trash2 className="h-4 w-4" />
-          </Button>
-        )}
       </div>
     </div>
   );
