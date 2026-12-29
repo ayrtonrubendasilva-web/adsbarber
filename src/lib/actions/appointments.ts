@@ -4,15 +4,18 @@ import {
   requireTenantActionUser,
   getBarberIdForUser,
   assertBarberOwnsAppointment,
+  assertTenantModule,
 } from "@/lib/access";
 import { prisma } from "@/lib/prisma";
 import { AppError, run, type ActionResult } from "@/lib/errors";
 import {
   createAppointment,
+  deleteAppointment,
   rescheduleAppointment,
   setAppointmentStatus,
 } from "@/lib/services/booking";
 import { completeAppointment } from "@/lib/services/cuts";
+import { resolveOrCreateCustomerByDni } from "@/lib/services/customers";
 import {
   getAgendaSlots,
   getDayFreeSlots,
@@ -35,6 +38,7 @@ export async function createAppointmentAction(
 ): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "AGENDA");
     const parsed = appointmentCreateSchema.safeParse(input);
     if (!parsed.success)
       throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
@@ -50,31 +54,21 @@ export async function createAppointmentAction(
       throw new AppError("No se pueden agendar turnos en fechas pasadas.", 400);
     }
 
-    // Cliente existente o alta en el momento
-    let customerId = d.customerId;
-    if (!customerId && d.newCustomer) {
-      const existing = await prisma.customer.findFirst({
-        where: { tenantId: user.tenantId!, dni: d.newCustomer.dni },
-      });
-      if (existing) throw new AppError("Ya existe un cliente con ese DNI.", 400);
-
-      const customer = await prisma.customer.create({
-        data: {
-          tenantId: user.tenantId!,
-          name: d.newCustomer.name,
-          lastName: d.newCustomer.lastName,
-          dni: d.newCustomer.dni,
-          whatsapp: d.newCustomer.whatsapp || null,
-        },
-      });
-      await prisma.loyaltyCard.upsert({
-        where: { customerId: customer.id },
-        update: {},
-        create: { tenantId: user.tenantId!, customerId: customer.id },
+    // Solo nombre y apellido: si no hay DNI no se crea ficha de cliente.
+    // Si se ingresa DNI, se vincula un cliente existente de esta barbería o se crea uno nuevo.
+    let customerId: string | null = null;
+    const dni = d.dni?.trim() ?? "";
+    if (dni) {
+      if (dni.length < 4) throw new AppError("DNI inválido.", 400);
+      const customer = await resolveOrCreateCustomerByDni({
+        tenantId: user.tenantId!,
+        name: d.name,
+        lastName: d.lastName,
+        dni,
+        whatsapp: d.whatsapp || null,
       });
       customerId = customer.id;
     }
-    if (!customerId) throw new AppError("Seleccioná o registrá un cliente.", 400);
 
     // Un barbero solo puede agendar para sí mismo.
     const ownBarberId = await getBarberIdForUser(user);
@@ -83,6 +77,8 @@ export async function createAppointmentAction(
     await createAppointment({
       tenantId: user.tenantId!,
       customerId,
+      guestName: customerId ? null : d.name,
+      guestLastName: customerId ? null : d.lastName,
       serviceId: d.serviceId,
       barberId,
       startsAt,
@@ -100,6 +96,7 @@ export async function rescheduleAppointmentAction(
 ): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "AGENDA");
     const parsed = appointmentRescheduleSchema.safeParse(input);
     if (!parsed.success)
       throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
@@ -299,6 +296,7 @@ export async function setAppointmentStatusAction(input: {
 }): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "AGENDA");
     await assertBarberOwnsAppointment(user, input.id);
     await setAppointmentStatus({
       tenantId: user.tenantId!,
@@ -310,20 +308,65 @@ export async function setAppointmentStatusAction(input: {
   });
 }
 
+/** Elimina un turno (Borrar). */
+export async function deleteAppointmentAction(input: {
+  id: string;
+}): Promise<ActionResult> {
+  return run(async () => {
+    const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "AGENDA");
+    await assertBarberOwnsAppointment(user, input.id);
+    await deleteAppointment({
+      tenantId: user.tenantId!,
+      appointmentId: input.id,
+      userId: user.id,
+    });
+    return {};
+  });
+}
+
+/** Finaliza el turno (Asistió): registra el corte y acredita un sello. */
 export async function completeAppointmentAction(input: {
   id: string;
   serviceId?: string;
   price?: number;
+  /** DNI opcional cuando el turno se cargó solo con nombre y apellido. */
+  dni?: string;
+  name?: string;
+  lastName?: string;
 }): Promise<ActionResult<{ rewardCreated: boolean }>> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "AGENDA");
     await assertBarberOwnsAppointment(user, input.id);
+
+    let customerId: string | undefined;
+    const dni = input.dni?.trim() ?? "";
+    if (dni) {
+      if (dni.length < 4) throw new AppError("DNI inválido.", 400);
+      const appt = await prisma.appointment.findFirst({
+        where: { id: input.id, tenantId: user.tenantId! },
+        select: { customerId: true, guestName: true, guestLastName: true },
+      });
+      if (!appt) throw new AppError("Turno no encontrado.", 404);
+      if (!appt.customerId) {
+        const customer = await resolveOrCreateCustomerByDni({
+          tenantId: user.tenantId!,
+          name: input.name ?? appt.guestName,
+          lastName: input.lastName ?? appt.guestLastName,
+          dni,
+        });
+        customerId = customer.id;
+      }
+    }
+
     const result = await completeAppointment({
       tenantId: user.tenantId!,
       appointmentId: input.id,
       userId: user.id,
       serviceId: input.serviceId,
       price: input.price,
+      customerId,
     });
     return { rewardCreated: result.reward != null };
   });

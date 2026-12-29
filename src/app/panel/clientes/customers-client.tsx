@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Plus, Search, Pencil, CreditCard, Star } from "lucide-react";
+import { Plus, Search, Pencil, CreditCard, Star, MessageCircle } from "lucide-react";
 import { customerSchema, type CustomerInput } from "@/lib/validations";
 import { createCustomer, updateCustomer } from "@/lib/actions/customers";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
-import { formatDate } from "@/lib/utils";
+import { buildWhatsAppUrl, formatDate } from "@/lib/utils";
 
 type CustomerRow = {
   id: string;
@@ -141,7 +141,23 @@ export function CustomersClient({
                     {c.name} {c.lastName}
                   </TableCell>
                   <TableCell>{c.dni}</TableCell>
-                  <TableCell className="text-muted-foreground">{c.whatsapp ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                      <span>{c.whatsapp ?? "—"}</span>
+                      {c.whatsapp && buildWhatsAppUrl(c.whatsapp) && (
+                        <a
+                          href={buildWhatsAppUrl(c.whatsapp)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Enviar mensaje por WhatsApp"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-success transition-colors hover:bg-success/10"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          <span className="sr-only">Enviar WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <Badge variant="brand">

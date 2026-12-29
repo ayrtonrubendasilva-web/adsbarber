@@ -19,13 +19,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SimpleBar } from "@/components/charts";
 import { APPOINTMENT_STATUS, APPOINTMENT_STATUS_BADGE } from "@/lib/constants";
-import { formatCurrency, formatTime24, toDateKey } from "@/lib/utils";
+import { hasModule } from "@/lib/modules";
+import {
+  appointmentCustomerName,
+  formatCurrency,
+  formatTime24,
+  toDateKey,
+} from "@/lib/utils";
 
 const DAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
 export default async function PanelDashboard() {
   const { tenant } = await requireTenantUser();
   const tenantId = tenant.id;
+  const showAgenda = hasModule(tenant.modules, "AGENDA");
+  const showClientes = hasModule(tenant.modules, "CLIENTES");
+  const showFidelizacion = hasModule(tenant.modules, "FIDELIZACION");
 
   const today = new Date();
   const startOfToday = new Date(today);
@@ -41,7 +50,7 @@ export default async function PanelDashboard() {
   const [
     todayAppointments,
     pendingToday,
-    confirmedToday,
+    completedToday,
     cancelledToday,
     totalCustomers,
     newCustomers,
@@ -59,10 +68,10 @@ export default async function PanelDashboard() {
       where: { tenantId, startsAt: { gte: startOfToday, lt: endOfToday } },
     }),
     prisma.appointment.count({
-      where: { tenantId, status: "PENDING", startsAt: { gte: startOfToday } },
+      where: { tenantId, status: "PENDING", startsAt: { gte: startOfToday, lt: endOfToday } },
     }),
     prisma.appointment.count({
-      where: { tenantId, status: "CONFIRMED", startsAt: { gte: startOfToday, lt: endOfToday } },
+      where: { tenantId, status: "COMPLETED", startsAt: { gte: startOfToday, lt: endOfToday } },
     }),
     prisma.appointment.count({
       where: { tenantId, status: "CANCELLED", startsAt: { gte: startOfToday, lt: endOfToday } },
@@ -77,7 +86,7 @@ export default async function PanelDashboard() {
     prisma.reward.count({ where: { tenantId, status: "REDEEMED" } }),
     prisma.barber.count({ where: { tenantId, active: true } }),
     prisma.appointment.findMany({
-      where: { tenantId, startsAt: { gte: today }, status: { in: ["PENDING", "CONFIRMED", "IN_PROGRESS"] } },
+      where: { tenantId, startsAt: { gte: today }, status: "PENDING" },
       orderBy: { startsAt: "asc" },
       take: 5,
       include: { customer: true, service: true, barber: { include: { user: true } } },
@@ -127,20 +136,30 @@ export default async function PanelDashboard() {
         description="Resumen del negocio."
         icon={CalendarDays}
         actions={
-          <Button asChild>
-            <Link href="/panel/agenda">Ver agenda</Link>
-          </Button>
+          showAgenda ? (
+            <Button asChild>
+              <Link href="/panel/agenda">Ver agenda</Link>
+            </Button>
+          ) : undefined
         }
       />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Turnos de hoy" value={todayAppointments} icon={Clock} accent />
-        <StatCard label="Pendientes" value={pendingToday} icon={CalendarDays} />
-        <StatCard label="Confirmados hoy" value={confirmedToday} icon={CheckCircle2} />
-        <StatCard label="Cancelados hoy" value={cancelledToday} icon={XCircle} />
-        <StatCard label="Clientes" value={totalCustomers} icon={Users} hint={`${newCustomers} nuevos este mes`} />
+        {showAgenda && (
+          <>
+            <StatCard label="Turnos de hoy" value={todayAppointments} icon={Clock} accent />
+            <StatCard label="Pendientes de hoy" value={pendingToday} icon={CalendarDays} />
+            <StatCard label="Finalizados hoy" value={completedToday} icon={CheckCircle2} />
+            <StatCard label="Cancelados hoy" value={cancelledToday} icon={XCircle} />
+          </>
+        )}
+        {showClientes && (
+          <StatCard label="Clientes" value={totalCustomers} icon={Users} hint={`${newCustomers} nuevos este mes`} />
+        )}
         <StatCard label="Cortes hoy" value={visitsToday} icon={Scissors} hint={`${visitsMonth} en el mes`} />
-        <StatCard label="Premios disponibles" value={rewardsAvailable} icon={Gift} hint={`${rewardsRedeemed} canjeados`} />
+        {showFidelizacion && (
+          <StatCard label="Premios disponibles" value={rewardsAvailable} icon={Gift} hint={`${rewardsRedeemed} canjeados`} />
+        )}
         <StatCard label="Barberos activos" value={activeBarbers} icon={UserCog} />
       </div>
 
@@ -182,46 +201,48 @@ export default async function PanelDashboard() {
         </Card>
       </div>
 
-      <Card className="mt-6">
-        <CardHeader className="flex-row items-center justify-between">
-          <CardTitle>Próximos turnos</CardTitle>
-          <Link href="/panel/agenda" className="flex items-center gap-1 text-sm text-primary hover:underline">
-            Ver agenda <ArrowRight className="h-4 w-4" />
-          </Link>
-        </CardHeader>
-        <CardContent>
-          {upcoming.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              No hay turnos próximos.
-            </p>
-          ) : (
-            <div className="divide-y">
-              {upcoming.map((a) => (
-                <div key={a.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg bg-muted text-xs">
-                      <span className="font-bold">{new Date(a.startsAt).getDate()}</span>
-                      <span className="text-[10px] uppercase">{DAY_SHORT[new Date(a.startsAt).getDay()]}</span>
-                    </div>
-                    <div>
-                      <div className="font-medium">
-                        {a.customer.name} {a.customer.lastName}
+      {showAgenda && (
+        <Card className="mt-6">
+          <CardHeader className="flex-row items-center justify-between">
+            <CardTitle>Próximos turnos</CardTitle>
+            <Link href="/panel/agenda" className="flex items-center gap-1 text-sm text-primary hover:underline">
+              Ver agenda <ArrowRight className="h-4 w-4" />
+            </Link>
+          </CardHeader>
+          <CardContent>
+            {upcoming.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No hay turnos próximos.
+              </p>
+            ) : (
+              <div className="divide-y">
+                {upcoming.map((a) => (
+                  <div key={a.id} className="flex items-center justify-between gap-3 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg bg-muted text-xs">
+                        <span className="font-bold">{new Date(a.startsAt).getDate()}</span>
+                        <span className="text-[10px] uppercase">{DAY_SHORT[new Date(a.startsAt).getDay()]}</span>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {formatTime24(a.startsAt)} · {a.service.name} ·{" "}
-                        {a.barber?.user?.name ?? "Barbero"}
+                      <div>
+                        <div className="font-medium">
+                          {appointmentCustomerName(a)}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {formatTime24(a.startsAt)} · {a.service.name} ·{" "}
+                          {a.barber?.user?.name ?? "Barbero"}
+                        </div>
                       </div>
                     </div>
+                    <Badge variant={APPOINTMENT_STATUS_BADGE[a.status]}>
+                      {APPOINTMENT_STATUS[a.status]}
+                    </Badge>
                   </div>
-                  <Badge variant={APPOINTMENT_STATUS_BADGE[a.status]}>
-                    {APPOINTMENT_STATUS[a.status]}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

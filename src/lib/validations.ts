@@ -122,23 +122,6 @@ export const newCustomerSchema = z.object({
 
 export type NewCustomerInput = z.infer<typeof newCustomerSchema>;
 
-// ── Página pública de fidelización ───────────────────────────
-
-export const publicCustomerSchema = z.object({
-  slug: z.string().min(2),
-  name: z.string().trim().min(2, "Nombre requerido").max(80),
-  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
-  dni: z.string().trim().min(4, "DNI requerido").max(20),
-  whatsapp: z.string().trim().max(40).optional(),
-});
-
-export const stampRequestSchema = publicCustomerSchema.extend({
-  serviceId: z.string().min(1, "Seleccioná un servicio"),
-});
-
-export type PublicCustomerInput = z.infer<typeof publicCustomerSchema>;
-export type StampRequestInput = z.infer<typeof stampRequestSchema>;
-
 const durationField = z.coerce
   .number()
   .int("Duración inválida")
@@ -149,23 +132,117 @@ const clockTime = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida");
 
-export const appointmentCreateSchema = z
-  .object({
-    customerId: z.string().optional(),
-    newCustomer: newCustomerSchema.optional(),
-    serviceId: z.string().min(1),
-    barberId: z.string().min(1),
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    time: clockTime,
-    durationMin: durationField.optional(),
-    notes: z.string().trim().max(500).optional(),
-  })
-  .refine((d) => d.customerId || d.newCustomer, {
-    message: "Seleccioná o registrá un cliente.",
-    path: ["customerId"],
-  });
+// Turno cargado desde el panel: solo nombre y apellido; DNI opcional.
+export const appointmentCreateSchema = z.object({
+  name: z.string().trim().min(2, "Nombre requerido").max(80),
+  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
+  dni: z.string().trim().max(20).optional(),
+  whatsapp: z.string().trim().max(40).optional(),
+  serviceId: z.string().min(1, "Seleccioná un servicio"),
+  barberId: z.string().min(1, "Seleccioná un barbero"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
+  time: clockTime,
+  durationMin: durationField.optional(),
+  notes: z.string().trim().max(500).optional(),
+});
 
 export type AppointmentCreateInput = z.infer<typeof appointmentCreateSchema>;
+
+// ── Página pública de fidelización ───────────────────────────
+
+export const publicCustomerSchema = z.object({
+  slug: z.string().min(2),
+  name: z.string().trim().min(2, "Nombre requerido").max(80),
+  lastName: z.string().trim().min(2, "Apellido requerido").max(80),
+  dni: z.string().trim().min(4, "DNI requerido").max(20),
+  whatsapp: z.string().trim().max(40).optional(),
+});
+
+export const publicLoginSchema = z.object({
+  slug: z.string().min(2),
+  dni: z.string().trim().min(4, "DNI requerido").max(20),
+});
+
+export const createStampRequestSchema = z
+  .object({
+    slug: z.string().min(2),
+    type: z.enum(["WITH_APPOINTMENT", "WALK_IN"]),
+    appointmentId: z.string().min(1).optional(),
+    serviceId: z.string().min(1).optional(),
+    barberId: z.string().min(1).optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (d.type === "WITH_APPOINTMENT" && !d.appointmentId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Seleccioná el turno que querés acreditar.",
+        path: ["appointmentId"],
+      });
+    }
+    if (d.type === "WALK_IN") {
+      if (!d.serviceId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Seleccioná el servicio que te realizaste.",
+          path: ["serviceId"],
+        });
+      }
+      if (!d.barberId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Seleccioná el barbero que te atendió.",
+          path: ["barberId"],
+        });
+      }
+    }
+  });
+
+export const rejectServiceRequestSchema = z.object({
+  id: z.string().min(1),
+  reason: z.string().trim().max(300, "El motivo es demasiado largo").optional(),
+});
+
+export const walkInCutSchema = z
+  .object({
+    customerId: z.string().optional(),
+    name: z.string().trim().max(80).optional(),
+    lastName: z.string().trim().max(80).optional(),
+    dni: z.string().trim().max(20).optional(),
+    whatsapp: z.string().trim().max(40).optional(),
+    serviceId: z.string().min(1, "Seleccioná un servicio"),
+    barberId: z.string().optional(),
+    price: z.coerce.number().min(0, "Precio inválido").optional(),
+    notes: z.string().trim().max(300).optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (d.customerId) return;
+    if (!d.name || d.name.length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Ingresá el nombre del cliente.",
+        path: ["name"],
+      });
+    }
+    if (!d.lastName || d.lastName.length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Ingresá el apellido del cliente.",
+        path: ["lastName"],
+      });
+    }
+    if (!d.dni || d.dni.length < 4) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Ingresá el DNI del cliente para poder acreditar el sello.",
+        path: ["dni"],
+      });
+    }
+  });
+
+export type PublicCustomerInput = z.infer<typeof publicCustomerSchema>;
+export type PublicLoginInput = z.infer<typeof publicLoginSchema>;
+export type CreateStampRequestInput = z.infer<typeof createStampRequestSchema>;
+export type WalkInCutInput = z.infer<typeof walkInCutSchema>;
 
 export const appointmentRescheduleSchema = z.object({
   id: z.string().min(1),

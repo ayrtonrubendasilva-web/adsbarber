@@ -12,6 +12,7 @@ import {
   type UpdateBarbershopInput,
 } from "@/lib/validations";
 import { logAudit } from "@/lib/services/audit";
+import { sanitizeTenantModules, type TenantModuleKey } from "@/lib/modules";
 
 async function requireSuperadminAction() {
   const user = await getCurrentUser();
@@ -153,6 +154,33 @@ export async function setBarbershopStatus(
   });
 }
 
+/** Habilita o deshabilita los módulos contratados por la barbería. */
+export async function setTenantModules(
+  id: string,
+  modules: TenantModuleKey[],
+): Promise<ActionResult<{ modules: TenantModuleKey[] }>> {
+  return run(async () => {
+    const actor = await requireSuperadminAction();
+    const tenant = await prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new AppError("Barbería no encontrada.", 404);
+
+    const next = sanitizeTenantModules(modules);
+    await prisma.tenant.update({
+      where: { id },
+      data: { modules: next },
+    });
+    await logAudit({
+      userId: actor.id,
+      tenantId: id,
+      action: "tenant.modules",
+      entity: "Tenant",
+      entityId: id,
+      detail: { from: tenant.modules, to: next },
+    });
+    return { modules: next };
+  });
+}
+
 export async function deleteBarbershop(id: string): Promise<ActionResult> {
   return run(async () => {
     const actor = await requireSuperadminAction();
@@ -197,7 +225,7 @@ export async function changeModality(
             tenantId: id,
             barberId: { in: otherIds },
             startsAt: { gte: new Date() },
-            status: { in: ["PENDING", "CONFIRMED", "IN_PROGRESS"] },
+            status: "PENDING",
           },
         });
         if (pending > 0) {

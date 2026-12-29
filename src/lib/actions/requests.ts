@@ -1,49 +1,82 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
-import { requireTenantActionUser, getBarberIdForUser } from "@/lib/access";
+import {
+  requireTenantActionUser,
+  getBarberIdForUser,
+  assertTenantModule,
+} from "@/lib/access";
 import { AppError, run, type ActionResult } from "@/lib/errors";
-import { confirmServiceRequest } from "@/lib/services/cuts";
+import {
+  confirmServiceRequest,
+  rejectServiceRequest,
+} from "@/lib/services/cuts";
 import { logAudit } from "@/lib/services/audit";
+import { rejectServiceRequestSchema } from "@/lib/validations";
 
+/** Confirma el servicio y acredita exactamente un sello (solo panel). */
 export async function confirmServiceRequestAction(input: {
   id: string;
-  price?: number;
 }): Promise<ActionResult<{ rewardCreated: boolean }>> {
   return run(async () => {
     const user = await requireTenantActionUser();
+    assertTenantModule(user.tenant!, "FIDELIZACION");
     const ownBarberId = await getBarberIdForUser(user);
     const result = await confirmServiceRequest({
       tenantId: user.tenantId!,
       requestId: input.id,
       userId: user.id,
-      price: input.price,
       barberId: ownBarberId ?? undefined,
+      barberScopeId: ownBarberId ?? undefined,
+    });
+    await logAudit({
+      tenantId: user.tenantId!,
+      userId: user.id,
+      action: "servicerequest.confirm",
+      entity: "ServiceRequest",
+      entityId: result.requestId,
+      detail: {
+        visitId: result.visit.id,
+        customerId: result.customerId,
+        appointmentId: result.appointmentId,
+        type: result.type,
+        serviceName: result.serviceName,
+      },
     });
     return { rewardCreated: result.reward != null };
   });
 }
 
-export async function cancelServiceRequestAction(
-  id: string,
-): Promise<ActionResult> {
+/** Rechaza una solicitud pendiente (no acredita sello ni visita). */
+export async function rejectServiceRequestAction(input: {
+  id: string;
+  reason?: string;
+}): Promise<ActionResult> {
   return run(async () => {
     const user = await requireTenantActionUser();
-    const req = await prisma.serviceRequest.findFirst({
-      where: { id, tenantId: user.tenantId! },
-    });
-    if (!req) throw new AppError("Solicitud no encontrada.", 404);
-
-    await prisma.serviceRequest.update({
-      where: { id },
-      data: { status: "CANCELLED" },
+    assertTenantModule(user.tenant!, "FIDELIZACION");
+    const parsed = rejectServiceRequestSchema.safeParse(input);
+    if (!parsed.success)
+      throw new AppError(parsed.error.issues[0]?.message ?? "Datos inválidos");
+    const ownBarberId = await getBarberIdForUser(user);
+    const result = await rejectServiceRequest({
+      tenantId: user.tenantId!,
+      requestId: parsed.data.id,
+      userId: user.id,
+      reason: parsed.data.reason,
+      barberScopeId: ownBarberId ?? undefined,
     });
     await logAudit({
       tenantId: user.tenantId!,
       userId: user.id,
-      action: "servicerequest.cancel",
+      action: "servicerequest.reject",
       entity: "ServiceRequest",
-      entityId: id,
+      entityId: parsed.data.id,
+      detail: {
+        customerId: result.customerId,
+        appointmentId: result.appointmentId,
+        type: result.type,
+        reason: result.rejectionReason,
+      },
     });
     return {};
   });

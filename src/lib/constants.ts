@@ -3,6 +3,8 @@ import type {
   Modality,
   Role,
   RewardStatus,
+  ServiceRequestStatus,
+  ServiceRequestType,
   SubscriptionStatus,
   TenantStatus,
   UserStatus,
@@ -10,8 +12,6 @@ import type {
 
 export const APPOINTMENT_STATUS: Record<AppointmentStatus, string> = {
   PENDING: "Pendiente",
-  CONFIRMED: "Confirmado",
-  IN_PROGRESS: "En atención",
   COMPLETED: "Finalizado",
   CANCELLED: "Cancelado",
   NO_SHOW: "Ausente",
@@ -22,11 +22,38 @@ export const APPOINTMENT_STATUS_BADGE: Record<
   "warning" | "success" | "default" | "destructive" | "muted" | "secondary"
 > = {
   PENDING: "warning",
-  CONFIRMED: "success",
-  IN_PROGRESS: "default",
-  COMPLETED: "muted",
+  COMPLETED: "success",
   CANCELLED: "destructive",
   NO_SHOW: "secondary",
+};
+
+export const SERVICE_REQUEST_STATUS: Record<ServiceRequestStatus, string> = {
+  PENDING: "Solicitud de sello pendiente",
+  CONFIRMED: "Sello acreditado",
+  REJECTED: "Solicitud rechazada",
+  CANCELLED: "Solicitud cancelada",
+};
+
+export const SERVICE_REQUEST_STATUS_SHORT: Record<ServiceRequestStatus, string> = {
+  PENDING: "Pendiente",
+  CONFIRMED: "Acreditado",
+  REJECTED: "Rechazada",
+  CANCELLED: "Cancelada",
+};
+
+export const SERVICE_REQUEST_STATUS_BADGE: Record<
+  ServiceRequestStatus,
+  "warning" | "success" | "default" | "destructive" | "muted" | "secondary"
+> = {
+  PENDING: "warning",
+  CONFIRMED: "success",
+  REJECTED: "destructive",
+  CANCELLED: "muted",
+};
+
+export const SERVICE_REQUEST_TYPE_LABELS: Record<ServiceRequestType, string> = {
+  WITH_APPOINTMENT: "Tenía turno agendado",
+  WALK_IN: "Atención por orden de llegada — Sin turno previo",
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BarChart3, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/access";
+import { requireAdminModule } from "@/lib/access";
 import { PageHeader, StatCard } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ export default async function StatsPage({
 }: {
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
-  const { tenant } = await requireAdmin();
+  const { tenant } = await requireAdminModule("ESTADISTICAS");
   const sp = await searchParams;
 
   const now = new Date();
@@ -56,7 +56,7 @@ export default async function StatsPage({
 
   // Turnos
   const totalAppts = appointments.length;
-  const confirmed = appointments.filter((a) => a.status === "CONFIRMED").length;
+  const pending = appointments.filter((a) => a.status === "PENDING").length;
   const cancelled = appointments.filter((a) => a.status === "CANCELLED").length;
   const completed = appointments.filter((a) => a.status === "COMPLETED").length;
   const noShow = appointments.filter((a) => a.status === "NO_SHOW").length;
@@ -191,7 +191,7 @@ export default async function StatsPage({
       </h2>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Total de turnos" value={totalAppts} icon={BarChart3} />
-        <StatCard label="Confirmados" value={confirmed} icon={BarChart3} />
+        <StatCard label="Pendientes" value={pending} icon={BarChart3} />
         <StatCard label="Finalizados" value={completed} icon={BarChart3} />
         <StatCard label="Cancelados" value={cancelled} icon={BarChart3} />
         <StatCard label="Ausentes" value={noShow} icon={BarChart3} />

@@ -10,6 +10,7 @@ import {
 } from "@/lib/constants";
 import { EditBarbershopForm } from "./edit-form";
 import { ModalitySwitch } from "./modality-switch";
+import { ModulesSwitch } from "./modules-switch";
 
 export default async function BarbershopDetailPage({
   params,
@@ -68,6 +69,8 @@ export default async function BarbershopDetailPage({
         />
 
         <div className="space-y-6">
+          <ModulesSwitch id={tenant.id} modules={tenant.modules} />
+
           <ModalitySwitch
             id={tenant.id}
             modality={tenant.modality}

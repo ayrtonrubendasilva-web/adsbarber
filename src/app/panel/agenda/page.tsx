@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireTenantModule } from "@/lib/access";
 import { getTenantSettings } from "@/lib/services/settings";
 import { toDateKey, parseDateKey, toNumber } from "@/lib/utils";
 import { AgendaClient } from "./agenda-client";
@@ -9,7 +9,7 @@ export default async function AgendaPage({
 }: {
   searchParams: Promise<{ view?: string; date?: string }>;
 }) {
-  const { user, tenant } = await requireTenantUser();
+  const { user, tenant } = await requireTenantModule("AGENDA");
   const tenantId = tenant.id;
   const sp = await searchParams;
 
@@ -85,7 +85,11 @@ export default async function AgendaPage({
     appointments: appointments.map((a) => ({
       id: a.id,
       customerId: a.customerId,
-      customerName: `${a.customer.name} ${a.customer.lastName}`,
+      customerDni: a.customer?.dni ?? null,
+      isGuest: !a.customer,
+      customerName: a.customer
+        ? `${a.customer.name} ${a.customer.lastName}`
+        : `${a.guestName ?? ""} ${a.guestLastName ?? ""}`.trim() || "Sin nombre",
       serviceId: a.serviceId,
       serviceName: a.service.name,
       barberId: a.barberId,

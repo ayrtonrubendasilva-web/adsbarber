@@ -18,6 +18,7 @@ export default async function PanelLayout({
         avatarUrl: user.avatarUrl,
       }}
       tenantName={tenant.name}
+      modules={tenant.modules}
     >
       {children}
     </AppShell>

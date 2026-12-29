@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Gift } from "lucide-react";
+import { Plus, Gift, MessageCircle } from "lucide-react";
 import { registerManualCutAction, redeemRewardAction } from "@/lib/actions/cuts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { buildWhatsAppUrl } from "@/lib/utils";
 
 export function CustomerActions({
   customerId,
@@ -32,14 +33,22 @@ export function CustomerActions({
   services,
   barbers,
   rewards,
+  whatsapp,
+  tenantName,
 }: {
   customerId: string;
   customerName: string;
   services: { id: string; name: string; price: number }[];
   barbers: { id: string; name: string }[];
   rewards: { id: string }[];
+  whatsapp?: string | null;
+  tenantName?: string;
 }) {
   const router = useRouter();
+  const whatsappUrl = buildWhatsAppUrl(
+    whatsapp,
+    `Hola ${customerName}, te escribimos de ${tenantName ?? "la barbería"}.`,
+  );
   const [cutOpen, setCutOpen] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -91,6 +100,13 @@ export function CustomerActions({
       <Button onClick={() => setCutOpen(true)}>
         <Plus className="h-4 w-4" /> Registrar corte
       </Button>
+      {whatsappUrl && (
+        <Button asChild variant="outline">
+          <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+            <MessageCircle className="h-4 w-4" /> Enviar WhatsApp
+          </a>
+        </Button>
+      )}
       {rewards.length > 0 && (
         <Button variant="outline" onClick={() => setRedeemOpen(true)}>
           <Gift className="h-4 w-4" /> Canjear premio

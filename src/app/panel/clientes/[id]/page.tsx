@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Star, Gift, Scissors, CalendarDays } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireTenantModule } from "@/lib/access";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ export default async function CustomerDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireTenantModule("CLIENTES");
   const settings = await getTenantSettings(tenant.id);
 
   const customer = await prisma.customer.findFirst({
@@ -147,6 +147,8 @@ export default async function CustomerDetailPage({
               name: `${b.user?.name ?? ""} ${b.user?.lastName ?? ""}`.trim(),
             }))}
             rewards={availableRewards.map((r) => ({ id: r.id }))}
+            whatsapp={customer.whatsapp}
+            tenantName={tenant.name}
           />
 
           <Card>

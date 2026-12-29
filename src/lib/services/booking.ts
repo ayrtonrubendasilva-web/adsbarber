@@ -166,7 +166,11 @@ async function assertNoOverlap(
 
 export async function createAppointment(input: {
   tenantId: string;
-  customerId: string;
+  /** Cliente existente/vinculado por DNI. Puede ser null si es un turno con nombre suelto. */
+  customerId?: string | null;
+  /** Nombre y apellido sueltos (sin ficha de cliente) cuando no hay DNI. */
+  guestName?: string | null;
+  guestLastName?: string | null;
   serviceId: string;
   barberId: string;
   startsAt: Date;
@@ -174,6 +178,7 @@ export async function createAppointment(input: {
   durationMin?: number;
   source: AppointmentSource;
   notes?: string;
+  /** Compatibilidad: los turnos siempre inician Pendiente. */
   autoConfirm?: boolean;
   userId?: string;
 }): Promise<Appointment> {
@@ -199,10 +204,22 @@ export async function createAppointment(input: {
     }
   }
 
-  const customer = await prisma.customer.findFirst({
-    where: { id: input.customerId, tenantId: input.tenantId },
-  });
-  if (!customer) throw new AppError("Cliente no encontrado.", 404);
+  const customer = input.customerId
+    ? await prisma.customer.findFirst({
+        where: { id: input.customerId, tenantId: input.tenantId },
+      })
+    : null;
+  if (input.customerId && !customer) {
+    throw new AppError("Cliente no encontrado.", 404);
+  }
+
+  const guestName = input.guestName?.trim() ?? "";
+  const guestLastName = input.guestLastName?.trim() ?? "";
+  if (!customer) {
+    if (guestName.length < 2 || guestLastName.length < 2) {
+      throw new AppError("Ingresá nombre y apellido para el turno.", 400);
+    }
+  }
 
   const durationMin = input.durationMin ?? service.durationMin;
   assertValidDuration(durationMin);
@@ -215,12 +232,8 @@ export async function createAppointment(input: {
   }
 
   const endsAt = new Date(input.startsAt.getTime() + durationMin * 60000);
-  const status: AppointmentStatus =
-    input.source === "PUBLIC"
-      ? input.autoConfirm
-        ? "CONFIRMED"
-        : "PENDING"
-      : "CONFIRMED";
+  // Estados simplificados: todos los turnos nuevos inician Pendientes.
+  const status: AppointmentStatus = "PENDING";
 
   const appointment = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -244,7 +257,9 @@ export async function createAppointment(input: {
         return tx.appointment.create({
           data: {
             tenantId: input.tenantId,
-            customerId: input.customerId,
+            customerId: customer?.id ?? null,
+            guestName: customer ? null : guestName,
+            guestLastName: customer ? null : guestLastName,
             serviceId: input.serviceId,
             barberId: input.barberId,
             startsAt: input.startsAt,
@@ -267,7 +282,12 @@ export async function createAppointment(input: {
     action: "appointment.create",
     entity: "Appointment",
     entityId: appointment.id,
-    detail: { barberId: input.barberId, serviceId: input.serviceId, durationMin },
+    detail: {
+      barberId: input.barberId,
+      serviceId: input.serviceId,
+      durationMin,
+      linkedCustomer: !!customer,
+    },
   });
 
   return appointment;
@@ -379,13 +399,9 @@ export async function rescheduleAppointment(input: {
   return updated;
 }
 
-const NON_COMPLETED_STATUSES: AppointmentStatus[] = [
-  "PENDING",
-  "CONFIRMED",
-  "IN_PROGRESS",
-  "CANCELLED",
-  "NO_SHOW",
-];
+// Estados que se pueden fijar manualmente sin finalizar el turno.
+// "Finalizado" se logra únicamente con completeAppointment (Asistió + sello).
+const MANUAL_STATUSES: AppointmentStatus[] = ["PENDING", "CANCELLED", "NO_SHOW"];
 
 export async function setAppointmentStatus(input: {
   tenantId: string;
@@ -393,7 +409,7 @@ export async function setAppointmentStatus(input: {
   status: AppointmentStatus;
   userId?: string;
 }): Promise<Appointment> {
-  if (!NON_COMPLETED_STATUSES.includes(input.status)) {
+  if (!MANUAL_STATUSES.includes(input.status)) {
     throw new AppError("Estado no permitido.", 400);
   }
 
@@ -422,4 +438,42 @@ export async function setAppointmentStatus(input: {
   });
 
   return updated;
+}
+
+/** Elimina un turno que todavía no fue finalizado ni tiene solicitudes de sello. */
+export async function deleteAppointment(input: {
+  tenantId: string;
+  appointmentId: string;
+  userId?: string;
+}): Promise<void> {
+  const appt = await prisma.appointment.findFirst({
+    where: { id: input.appointmentId, tenantId: input.tenantId },
+    include: {
+      visit: { select: { id: true } },
+      serviceRequest: { select: { id: true, status: true } },
+    },
+  });
+  if (!appt) throw new AppError("Turno no encontrado.", 404);
+  if (appt.status === "COMPLETED" || appt.visit) {
+    throw new AppError("No se puede eliminar un turno finalizado.", 400);
+  }
+  if (appt.serviceRequest) {
+    throw new AppError(
+      appt.serviceRequest.status === "PENDING"
+        ? "Este turno tiene una solicitud de sello pendiente. Confirmala o rechazala antes de eliminarlo."
+        : "Este turno tiene una solicitud de sello asociada y no se puede eliminar.",
+      409,
+    );
+  }
+
+  await prisma.appointment.delete({ where: { id: appt.id } });
+
+  await logAudit({
+    tenantId: input.tenantId,
+    userId: input.userId ?? null,
+    action: "appointment.delete",
+    entity: "Appointment",
+    entityId: appt.id,
+    detail: { startsAt: appt.startsAt, status: appt.status },
+  });
 }

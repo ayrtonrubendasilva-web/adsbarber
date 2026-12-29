@@ -37,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/theme-provider";
+import { InstallAppButton } from "@/components/install-app-button";
 import { logoutAction } from "@/lib/actions/auth";
 
 export type ShellUser = {
@@ -54,7 +55,11 @@ type NavItem = {
   exact?: boolean;
 };
 
-function buildNav(variant: "superadmin" | "panel", role: Role): NavItem[] {
+function buildNav(
+  variant: "superadmin" | "panel",
+  role: Role,
+  modules?: string[],
+): NavItem[] {
   if (variant === "superadmin") {
     return [
       { href: "/superadmin", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -65,19 +70,28 @@ function buildNav(variant: "superadmin" | "panel", role: Role): NavItem[] {
     ];
   }
 
+  const has = (key: string) => !modules || modules.includes(key);
   const items: NavItem[] = [
     { href: "/panel", label: "Dashboard", icon: LayoutDashboard, exact: true },
-    { href: "/panel/agenda", label: "Agenda", icon: CalendarDays },
-    { href: "/panel/clientes", label: "Clientes", icon: Users },
-    { href: "/panel/fidelizacion", label: "Fidelización", icon: CreditCard },
   ];
+  if (has("AGENDA")) {
+    items.push({ href: "/panel/agenda", label: "Agenda", icon: CalendarDays });
+  }
+  if (has("CLIENTES")) {
+    items.push({ href: "/panel/clientes", label: "Clientes", icon: Users });
+  }
+  if (has("FIDELIZACION")) {
+    items.push({ href: "/panel/fidelizacion", label: "Fidelización", icon: CreditCard });
+  }
   if (role === "ADMIN") {
     items.push(
       { href: "/panel/barberos", label: "Barberos", icon: UserCog },
       { href: "/panel/servicios", label: "Servicios", icon: Scissors },
-      { href: "/panel/estadisticas", label: "Estadísticas", icon: BarChart3 },
-      { href: "/panel/configuracion", label: "Configuración", icon: Settings },
     );
+    if (has("ESTADISTICAS")) {
+      items.push({ href: "/panel/estadisticas", label: "Estadísticas", icon: BarChart3 });
+    }
+    items.push({ href: "/panel/configuracion", label: "Configuración", icon: Settings });
   }
   return items;
 }
@@ -91,17 +105,19 @@ export function AppShell({
   variant,
   user,
   tenantName,
+  modules,
   children,
 }: {
   variant: "superadmin" | "panel";
   user: ShellUser;
   tenantName?: string;
+  modules?: string[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const { theme, toggle } = useTheme();
-  const items = buildNav(variant, user.role);
+  const items = buildNav(variant, user.role, modules);
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -197,6 +213,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <InstallAppButton className="hidden sm:inline-flex" />
             <Button
               variant="ghost"
               size="icon"

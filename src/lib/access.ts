@@ -3,6 +3,11 @@ import type { Tenant, User } from "@prisma/client";
 import { getSession } from "./auth";
 import { prisma } from "./prisma";
 import { AppError } from "./errors";
+import {
+  hasModule,
+  tenantModuleLabel,
+  type TenantModuleKey,
+} from "./modules";
 
 export type CurrentUser = User & { tenant: Tenant | null };
 
@@ -50,6 +55,39 @@ export async function requireTenantUser(): Promise<{
   if (user.role === "SUPERADMIN") redirect("/superadmin");
   if (!user.tenant || user.tenant.status !== "ACTIVE") redirect("/login");
   return { user, tenant: user.tenant };
+}
+
+/** Requiere que la barbería tenga habilitado el módulo indicado (páginas). */
+export async function requireTenantModule(module: TenantModuleKey): Promise<{
+  user: CurrentUser;
+  tenant: Tenant;
+}> {
+  const result = await requireTenantUser();
+  if (!hasModule(result.tenant.modules, module)) redirect("/panel");
+  return result;
+}
+
+/** Igual que requireTenantModule pero además exige rol ADMIN. */
+export async function requireAdminModule(module: TenantModuleKey): Promise<{
+  user: CurrentUser;
+  tenant: Tenant;
+}> {
+  const result = await requireAdmin();
+  if (!hasModule(result.tenant.modules, module)) redirect("/panel");
+  return result;
+}
+
+/** Lanza AppError si el módulo no está habilitado (Server Actions / servicios). */
+export function assertTenantModule(
+  tenant: Pick<Tenant, "modules">,
+  module: TenantModuleKey,
+): void {
+  if (!hasModule(tenant.modules, module)) {
+    throw new AppError(
+      `El módulo "${tenantModuleLabel(module)}" no está habilitado para esta barbería.`,
+      403,
+    );
+  }
 }
 
 /** Para Server Actions: usuario de barbería (ADMIN o BARBER) o lanza AppError. */

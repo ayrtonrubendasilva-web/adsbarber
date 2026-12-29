@@ -109,3 +109,30 @@ export function parseDateKey(key: string): Date {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
 }
+
+/** Genera una URL de WhatsApp (wa.me) a partir de un teléfono guardado. */
+export function buildWhatsAppUrl(
+  phone: string | null | undefined,
+  text?: string,
+): string | null {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length < 6) return null;
+  const base = `https://wa.me/${digits}`;
+  return text ? `${base}?text=${encodeURIComponent(text)}` : base;
+}
+
+/** Código corto y legible para turnos y solicitudes. */
+export function shortCode(id: string): string {
+  return id.slice(-6).toUpperCase();
+}
+
+/** Nombre visible de un turno: cliente vinculado o nombre suelto cargado en el turno. */
+export function appointmentCustomerName(a: {
+  customer?: { name: string; lastName: string } | null;
+  guestName?: string | null;
+  guestLastName?: string | null;
+}): string {
+  if (a.customer) return `${a.customer.name} ${a.customer.lastName}`;
+  const guest = `${a.guestName ?? ""} ${a.guestLastName ?? ""}`.trim();
+  return guest || "Sin nombre";
+}

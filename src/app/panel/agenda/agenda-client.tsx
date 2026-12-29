@@ -12,12 +12,12 @@ import {
   Moon,
   ArrowLeft,
   X,
-  Check,
-  Play,
-  Flag,
-  Ban,
   UserX,
   Pencil,
+  Trash2,
+  Scissors,
+  Footprints,
+  UserCheck,
 } from "lucide-react";
 import type { AppointmentStatus } from "@prisma/client";
 import { cn, formatTime24, toDateKey } from "@/lib/utils";
@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/select";
 import {
   createAppointmentAction,
+  deleteAppointmentAction,
   rescheduleAppointmentAction,
   setAppointmentStatusAction,
   completeAppointmentAction,
@@ -52,6 +53,7 @@ import {
   getDayFreeSlotsAction,
   checkAppointmentTimeAction,
 } from "@/lib/actions/appointments";
+import { registerWalkInCutAction } from "@/lib/actions/cuts";
 
 type FreeSlotDto = { startsAt: string; endsAt: string; barberId: string };
 
@@ -87,7 +89,9 @@ function endTimeLabel(date: string, time: string, durationMin: number): string {
 
 type Appt = {
   id: string;
-  customerId: string;
+  customerId: string | null;
+  customerDni: string | null;
+  isGuest: boolean;
   customerName: string;
   serviceId: string;
   serviceName: string;
@@ -117,8 +121,6 @@ type AgendaData = {
 
 const DAY_NAMES = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const STATUS_ORDER: AppointmentStatus[] = [
-  "IN_PROGRESS",
-  "CONFIRMED",
   "PENDING",
   "COMPLETED",
   "NO_SHOW",
@@ -131,6 +133,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [selected, setSelected] = useState<Appt | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [walkInOpen, setWalkInOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -271,7 +274,10 @@ export function AgendaClient({ data }: { data: AgendaData }) {
           ))}
         </select>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setWalkInOpen(true)}>
+            <Footprints className="h-4 w-4" /> Corte sin turno
+          </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" /> Agendar turno
           </Button>
@@ -318,43 +324,81 @@ export function AgendaClient({ data }: { data: AgendaData }) {
                 <Badge variant="outline">
                   {selected.source === "PUBLIC" ? "Reserva online" : "Manual"}
                 </Badge>
+                {selected.isGuest && (
+                  <Badge variant="secondary">Sin ficha de cliente</Badge>
+                )}
+                {selected.customerDni && (
+                  <Badge variant="outline">DNI {selected.customerDni}</Badge>
+                )}
               </div>
 
               {selected.notes && (
                 <p className="rounded-md bg-muted p-3 text-sm">{selected.notes}</p>
               )}
 
+              {selected.isGuest && selected.status === "PENDING" && (
+                <p className="rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">
+                  Este turno se cargó solo con nombre y apellido. Para
+                  finalizarlo y acreditar el sello vas a necesitar el DNI del
+                  cliente.
+                </p>
+              )}
+
               <DialogFooter className="flex-wrap">
                 {selected.status === "PENDING" && (
-                  <Button size="sm" onClick={() => act(() => setAppointmentStatusAction({ id: selected.id, status: "CONFIRMED" }))}>
-                    <Check className="h-4 w-4" /> Confirmar
+                  <>
+                    <Button size="sm" onClick={() => setFinishOpen(true)}>
+                      <UserCheck className="h-4 w-4" /> Asistió
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        act(() =>
+                          setAppointmentStatusAction({
+                            id: selected.id,
+                            status: "NO_SHOW",
+                          }),
+                        )
+                      }
+                    >
+                      <UserX className="h-4 w-4" /> Ausente
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditOpen(true)}
+                    >
+                      <Pencil className="h-4 w-4" /> Editar
+                    </Button>
+                  </>
+                )}
+                {selected.status !== "COMPLETED" && (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          "¿Borrar este turno? Esta acción no se puede deshacer.",
+                        )
+                      )
+                        return;
+                      act(() => deleteAppointmentAction({ id: selected.id }));
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" /> Borrar
                   </Button>
                 )}
-                {(selected.status === "PENDING" || selected.status === "CONFIRMED") && (
-                  <Button size="sm" variant="secondary" onClick={() => act(() => setAppointmentStatusAction({ id: selected.id, status: "IN_PROGRESS" }))}>
-                    <Play className="h-4 w-4" /> En atención
-                  </Button>
-                )}
-                {selected.status !== "COMPLETED" &&
-                  selected.status !== "CANCELLED" &&
-                  selected.status !== "NO_SHOW" && (
-                    <>
-                      <Button size="sm" onClick={() => setFinishOpen(true)}>
-                        <Flag className="h-4 w-4" /> Finalizar
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => { setEditOpen(true); }}>
-                        <Pencil className="h-4 w-4" /> Editar
-                      </Button>
-                    </>
-                  )}
-                {selected.status !== "COMPLETED" && selected.status !== "CANCELLED" && (
-                  <Button size="sm" variant="outline" onClick={() => act(() => setAppointmentStatusAction({ id: selected.id, status: "NO_SHOW" }))}>
-                    <UserX className="h-4 w-4" /> Ausente
-                  </Button>
-                )}
-                {selected.status !== "COMPLETED" && selected.status !== "CANCELLED" && (
-                  <Button size="sm" variant="destructive" onClick={() => act(() => setAppointmentStatusAction({ id: selected.id, status: "CANCELLED" }))}>
-                    <X className="h-4 w-4" /> Cancelar
+                {selected.status !== "PENDING" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelected(null)}
+                  >
+                    Cerrar
                   </Button>
                 )}
               </DialogFooter>
@@ -395,16 +439,36 @@ export function AgendaClient({ data }: { data: AgendaData }) {
         appt={selected}
         data={data}
         busy={busy}
-        onFinish={async (serviceId, price) => {
+        onFinish={async (serviceId, price, dni) => {
           if (!selected) return;
-          const r = await completeAppointmentAction({ id: selected.id, serviceId, price });
+          const r = await completeAppointmentAction({
+            id: selected.id,
+            serviceId,
+            price,
+            dni: dni || undefined,
+          });
           if (r.ok) {
-            toast.success(r.data?.rewardCreated ? "Corte finalizado ¡y premio generado!" : "Corte finalizado");
+            toast.success(
+              r.data?.rewardCreated
+                ? "Asistió: corte finalizado ¡y premio generado!"
+                : "Asistió: corte finalizado",
+            );
             setFinishOpen(false);
             setSelected(null);
             setCalendarVersion((v) => v + 1);
             router.refresh();
           } else toast.error(r.error ?? "Error");
+        }}
+      />
+
+      <WalkInDialog
+        open={walkInOpen}
+        onOpenChange={setWalkInOpen}
+        data={data}
+        onDone={() => {
+          setWalkInOpen(false);
+          setCalendarVersion((v) => v + 1);
+          router.refresh();
         }}
       />
     </div>
@@ -1222,8 +1286,6 @@ function BookDialog({
   const [customTime, setCustomTime] = useState("");
   const [time, setTime] = useState("");
   const [durationMin, setDurationMin] = useState(data.defaultDurationMin);
-  const [customerId, setCustomerId] = useState("");
-  const [newCustomerMode, setNewCustomerMode] = useState(false);
   const [newName, setNewName] = useState("");
   const [newLastName, setNewLastName] = useState("");
   const [newDni, setNewDni] = useState("");
@@ -1244,8 +1306,6 @@ function BookDialog({
     setCustomTime("");
     setTime("");
     setServiceId("");
-    setCustomerId("");
-    setNewCustomerMode(false);
     setNewName("");
     setNewLastName("");
     setNewDni("");
@@ -1332,27 +1392,21 @@ function BookDialog({
       toast.error("Elegí un horario disponible");
       return;
     }
-    if (newCustomerMode) {
-      if (!newName || !newLastName || !newDni) {
-        toast.error("Completá los datos del nuevo cliente");
-        return;
-      }
-    } else if (!customerId) {
-      toast.error("Seleccioná un cliente o registralo");
+    if (newName.trim().length < 2 || newLastName.trim().length < 2) {
+      toast.error("Completá nombre y apellido del cliente");
+      return;
+    }
+    if (newDni.trim() && newDni.trim().length < 4) {
+      toast.error("El DNI es inválido");
       return;
     }
 
     setBusy(true);
     const r = await createAppointmentAction({
-      customerId: newCustomerMode ? undefined : customerId,
-      newCustomer: newCustomerMode
-        ? {
-            name: newName,
-            lastName: newLastName,
-            dni: newDni,
-            whatsapp: newWhatsapp || undefined,
-          }
-        : undefined,
+      name: newName.trim(),
+      lastName: newLastName.trim(),
+      dni: newDni.trim() || undefined,
+      whatsapp: newWhatsapp.trim() || undefined,
       serviceId,
       barberId,
       date,
@@ -1527,56 +1581,56 @@ function BookDialog({
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label>Cliente</Label>
-                <button
-                  type="button"
-                  onClick={() => setNewCustomerMode((v) => !v)}
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  {newCustomerMode ? "Seleccionar existente" : "+ Registrar nuevo cliente"}
-                </button>
-              </div>
-
-              {newCustomerMode ? (
-                <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Nombre</Label>
-                    <Input value={newName} onChange={(e) => setNewName(e.target.value)} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Apellido</Label>
-                    <Input
-                      value={newLastName}
-                      onChange={(e) => setNewLastName(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">DNI</Label>
-                    <Input value={newDni} onChange={(e) => setNewDni(e.target.value)} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">WhatsApp (opcional)</Label>
-                    <Input
-                      value={newWhatsapp}
-                      onChange={(e) => setNewWhatsapp(e.target.value)}
-                    />
-                  </div>
+              <Label>Cliente</Label>
+              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-xs" htmlFor="book-name">
+                    Nombre
+                  </Label>
+                  <Input
+                    id="book-name"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
                 </div>
-              ) : (
-                <Select value={customerId} onValueChange={setCustomerId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar cliente" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {data.customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name} · {c.dni}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
+                <div className="space-y-1">
+                  <Label className="text-xs" htmlFor="book-lastname">
+                    Apellido
+                  </Label>
+                  <Input
+                    id="book-lastname"
+                    value={newLastName}
+                    onChange={(e) => setNewLastName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs" htmlFor="book-dni">
+                    DNI (opcional)
+                  </Label>
+                  <Input
+                    id="book-dni"
+                    inputMode="numeric"
+                    value={newDni}
+                    onChange={(e) => setNewDni(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs" htmlFor="book-wa">
+                    WhatsApp (opcional)
+                  </Label>
+                  <Input
+                    id="book-wa"
+                    inputMode="tel"
+                    value={newWhatsapp}
+                    onChange={(e) => setNewWhatsapp(e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Si ingresás el DNI, el turno se vincula al cliente (o se crea
+                su ficha) y podrá acreditar el sello por QR. Si lo dejás vacío,
+                el turno queda solo con nombre y apellido.
+              </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1866,28 +1920,66 @@ function FinishDialog({
   appt: Appt | null;
   data: AgendaData;
   busy: boolean;
-  onFinish: (serviceId: string, price: number) => void;
+  onFinish: (serviceId: string, price: number, dni?: string) => void;
 }) {
   const [serviceId, setServiceId] = useState("");
   const [price, setPrice] = useState("");
+  const [dni, setDni] = useState("");
   useEffect(() => {
     if (appt) {
       setServiceId(appt.serviceId);
       setPrice(String(appt.price));
+      setDni(appt.customerDni ?? "");
     }
   }, [appt]);
 
   if (!appt) return null;
+  const needsDni = !appt.customerId;
+
+  function submit() {
+    if (!serviceId) {
+      toast.error("Seleccioná un servicio");
+      return;
+    }
+    const priceNum = Number(price);
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      toast.error("Ingresá un precio válido");
+      return;
+    }
+    if (needsDni && dni.trim().length < 4) {
+      toast.error("Ingresá el DNI del cliente para vincularlo y acreditar el sello");
+      return;
+    }
+    onFinish(serviceId, priceNum, needsDni ? dni.trim() : undefined);
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Finalizar corte</DialogTitle>
+          <DialogTitle>Finalizar turno (Asistió)</DialogTitle>
           <DialogDescription>
-            Registrar el corte y sumar un sello de fidelización.
+            Registrar el corte y acreditar un sello de fidelización para{" "}
+            {appt.customerName}.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          {needsDni && (
+            <div className="space-y-2 rounded-lg border bg-muted/40 p-3">
+              <Label htmlFor="finish-dni">DNI del cliente</Label>
+              <Input
+                id="finish-dni"
+                inputMode="numeric"
+                value={dni}
+                onChange={(e) => setDni(e.target.value)}
+                placeholder="DNI para vincular al cliente"
+              />
+              <p className="text-xs text-muted-foreground">
+                El turno no tenía un cliente vinculado. Ingresá el DNI para
+                buscar o crear su ficha y acreditar el sello.
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <Label>Servicio</Label>
             <Select value={serviceId} onValueChange={setServiceId}>
@@ -1906,8 +1998,267 @@ function FinishDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={() => onFinish(serviceId, Number(price))} disabled={busy}>
-            {busy ? <Spinner /> : null} Finalizar
+          <Button onClick={submit} disabled={busy}>
+            {busy ? <Spinner /> : <UserCheck className="h-4 w-4" />} Finalizar y acreditar sello
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WalkInDialog({
+  open,
+  onOpenChange,
+  data,
+  onDone,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  data: AgendaData;
+  onDone: () => void;
+}) {
+  const barbers = data.isAdmin
+    ? data.barbers.filter((b) => b.active)
+    : data.barbers.filter((b) => b.id === data.barberScopeId);
+  const defaultBarberId = data.isAdmin
+    ? (barbers.find((b) => b.isPrimary)?.id ?? barbers[0]?.id ?? "")
+    : (data.barberScopeId ?? "");
+
+  const [mode, setMode] = useState<"existing" | "new">("existing");
+  const [customerId, setCustomerId] = useState("");
+  const [name, setName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [dni, setDni] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [serviceId, setServiceId] = useState("");
+  const [barberId, setBarberId] = useState(defaultBarberId);
+  const [price, setPrice] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setMode(data.customers.length > 0 ? "existing" : "new");
+    setCustomerId("");
+    setName("");
+    setLastName("");
+    setDni("");
+    setWhatsapp("");
+    setServiceId("");
+    setBarberId(defaultBarberId);
+    setPrice("");
+    setNotes("");
+  }, [open, data.customers.length, defaultBarberId]);
+
+  function handleService(id: string) {
+    setServiceId(id);
+    const s = data.services.find((x) => x.id === id);
+    if (s) setPrice(String(s.price));
+  }
+
+  async function submit() {
+    if (!serviceId) {
+      toast.error("Seleccioná un servicio");
+      return;
+    }
+    if (mode === "existing" && !customerId) {
+      toast.error("Seleccioná un cliente");
+      return;
+    }
+    if (mode === "new") {
+      if (name.trim().length < 2 || lastName.trim().length < 2) {
+        toast.error("Completá nombre y apellido");
+        return;
+      }
+      if (dni.trim().length < 4) {
+        toast.error("Ingresá el DNI del cliente para poder acreditar el sello");
+        return;
+      }
+    }
+    const priceNum = price === "" ? undefined : Number(price);
+    if (priceNum !== undefined && (!Number.isFinite(priceNum) || priceNum < 0)) {
+      toast.error("Ingresá un precio válido");
+      return;
+    }
+    setBusy(true);
+    const r = await registerWalkInCutAction({
+      customerId: mode === "existing" ? customerId : undefined,
+      name: mode === "new" ? name.trim() : undefined,
+      lastName: mode === "new" ? lastName.trim() : undefined,
+      dni: mode === "new" ? dni.trim() : undefined,
+      whatsapp: mode === "new" ? whatsapp.trim() || undefined : undefined,
+      serviceId,
+      barberId: barberId || undefined,
+      price: priceNum,
+      notes: notes.trim() || undefined,
+    });
+    setBusy(false);
+    if (r.ok) {
+      toast.success(
+        r.data?.rewardCreated
+          ? "Corte sin turno registrado ¡y premio generado!"
+          : "Corte sin turno registrado",
+      );
+      onDone();
+    } else {
+      toast.error(r.error ?? "Error");
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Footprints className="h-5 w-5 text-brand" /> Registrar corte sin turno
+          </DialogTitle>
+          <DialogDescription>
+            Atención por orden de llegada — Sin turno previo. Se registra el
+            corte y, si Fidelización está habilitado, se acredita un sello.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Cliente</Label>
+              <div className="inline-flex rounded-lg border p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMode("existing")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 font-medium transition-colors",
+                    mode === "existing"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent",
+                  )}
+                >
+                  Cliente existente
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("new")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 font-medium transition-colors",
+                    mode === "new"
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-accent",
+                  )}
+                >
+                  Nuevo (con DNI)
+                </button>
+              </div>
+            </div>
+
+            {mode === "existing" ? (
+              data.customers.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                  Todavía no hay clientes. Elegí &ldquo;Nuevo (con DNI)&rdquo; para
+                  crear la ficha.
+                </p>
+              ) : (
+                <Select value={customerId} onValueChange={setCustomerId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccionar cliente" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {data.customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} · {c.dni}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )
+            ) : (
+              <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">Nombre</Label>
+                  <Input value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Apellido</Label>
+                  <Input value={lastName} onChange={(e) => setLastName(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">DNI</Label>
+                  <Input
+                    inputMode="numeric"
+                    value={dni}
+                    onChange={(e) => setDni(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">WhatsApp (opcional)</Label>
+                  <Input
+                    inputMode="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Servicio</Label>
+              <Select value={serviceId} onValueChange={handleService}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar servicio" />
+                </SelectTrigger>
+                <SelectContent>
+                  {data.services.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name} · ${s.price}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Precio</Label>
+              <Input
+                type="number"
+                step="0.01"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="Precio del servicio"
+              />
+            </div>
+          </div>
+
+          {barbers.length > 1 && (
+            <div className="space-y-2">
+              <Label>Barbero</Label>
+              <Select value={barberId} onValueChange={setBarberId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar barbero" />
+                </SelectTrigger>
+                <SelectContent>
+                  {barbers.map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <Label>Notas (opcional)</Label>
+            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button onClick={submit} disabled={busy}>
+            {busy ? <Spinner /> : <Scissors className="h-4 w-4" />} Registrar corte
           </Button>
         </DialogFooter>
       </DialogContent>

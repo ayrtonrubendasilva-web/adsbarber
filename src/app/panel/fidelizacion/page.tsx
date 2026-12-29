@@ -1,7 +1,8 @@
 import { CreditCard, Gift, Star, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
+import type { ServiceRequestStatus, ServiceRequestType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireTenantModule } from "@/lib/access";
 import { PageHeader, StatCard } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,14 +16,42 @@ import {
 } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getTenantSettings } from "@/lib/services/settings";
-import { RequestsSection } from "./requests-section";
+import { shortCode, toNumber } from "@/lib/utils";
+import { RequestsSection, type RequestRow } from "./requests-section";
 
 export default async function FidelityPage() {
-  const { tenant } = await requireTenantUser();
+  const { user, tenant } = await requireTenantModule("FIDELIZACION");
   const settings = await getTenantSettings(tenant.id);
   const stampsPer = settings.stampsPerReward;
 
-  const [cards, totals, pendingRequests] = await Promise.all([
+  let barberScopeId: string | null = null;
+  if (user.role === "BARBER") {
+    const barber = await prisma.barber.findFirst({
+      where: { tenantId: tenant.id, userId: user.id },
+      select: { id: true },
+    });
+    barberScopeId = barber?.id ?? null;
+  }
+  const barberScopeFilter = barberScopeId
+    ? { OR: [{ barberId: barberScopeId }, { barberId: null }] }
+    : {};
+
+  const requestInclude = {
+    customer: true,
+    service: true,
+    barber: { include: { user: { select: { name: true, lastName: true } } } },
+    appointment: {
+      include: {
+        service: true,
+        barber: {
+          include: { user: { select: { name: true, lastName: true } } },
+        },
+      },
+    },
+    resolvedBy: { select: { name: true, lastName: true } },
+  } as const;
+
+  const [cards, totals, pendingRequests, resolvedRequests] = await Promise.all([
     prisma.loyaltyCard.findMany({
       where: { tenantId: tenant.id },
       include: { customer: true },
@@ -35,13 +64,23 @@ export default async function FidelityPage() {
       _count: true,
     }),
     prisma.serviceRequest.findMany({
-      where: { tenantId: tenant.id, status: "PENDING" },
-      include: {
-        customer: true,
-        service: true,
-        barber: { include: { user: true } },
+      where: {
+        tenantId: tenant.id,
+        status: "PENDING",
+        ...barberScopeFilter,
       },
+      include: requestInclude,
       orderBy: { createdAt: "desc" },
+    }),
+    prisma.serviceRequest.findMany({
+      where: {
+        tenantId: tenant.id,
+        status: { in: ["CONFIRMED", "REJECTED", "CANCELLED"] },
+        ...barberScopeFilter,
+      },
+      include: requestInclude,
+      orderBy: [{ resolvedAt: "desc" }, { createdAt: "desc" }],
+      take: 20,
     }),
   ]);
 
@@ -52,11 +91,56 @@ export default async function FidelityPage() {
     where: { tenantId: tenant.id, status: "AVAILABLE" },
   });
 
+  type RequestWithRelations = (typeof pendingRequests)[number];
+
+  function mapRequest(r: RequestWithRelations): RequestRow {
+    const appt = r.appointment;
+    const barberUser = r.barber?.user ?? appt?.barber?.user ?? null;
+    const serviceName =
+      r.serviceNameSnapshot ?? appt?.service?.name ?? r.service.name;
+    const price = toNumber(
+      r.priceSnapshot ?? appt?.price ?? r.service.price,
+    );
+    const dateTime =
+      r.type === "WITH_APPOINTMENT" && appt
+        ? appt.startsAt.toISOString()
+        : (r.serviceDate ?? r.createdAt).toISOString();
+    return {
+      id: r.id,
+      customerName: `${r.customer.name} ${r.customer.lastName}`,
+      dni: r.customer.dni,
+      serviceName,
+      price,
+      barberName: barberUser
+        ? `${barberUser.name} ${barberUser.lastName}`.trim()
+        : null,
+      dateTime,
+      createdAt: r.createdAt.toISOString(),
+      type: r.type as ServiceRequestType,
+      status: r.status as ServiceRequestStatus,
+      appointmentId: r.appointmentId,
+      appointmentCode: r.appointmentId ? shortCode(r.appointmentId) : null,
+      attentionTypeLabel:
+        r.type === "WALK_IN"
+          ? "Atención por orden de llegada — Sin turno previo"
+          : "Tenía turno agendado",
+      customerNameForReceipt: r.customer.name,
+      customerLastNameForReceipt: r.customer.lastName,
+      notes: r.notes,
+      rejectionReason: r.rejectionReason,
+      resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
+      resolvedByName: r.resolvedBy
+        ? `${r.resolvedBy.name} ${r.resolvedBy.lastName}`.trim()
+        : null,
+      visitId: r.visitId,
+    };
+  }
+
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="Fidelización"
-        description="Tarjetas, sellos y premios de tus clientes."
+        description="Tarjetas, sellos, premios y solicitudes de acreditación por QR."
         icon={CreditCard}
       />
 
@@ -69,15 +153,9 @@ export default async function FidelityPage() {
 
       <div className="mt-6 grid gap-6">
         <RequestsSection
-          requests={pendingRequests.map((r) => ({
-            id: r.id,
-            customerName: `${r.customer.name} ${r.customer.lastName}`,
-            serviceName: r.service.name,
-            barberName: r.barber?.user
-              ? `${r.barber.user.name} ${r.barber.user.lastName}`
-              : null,
-            createdAt: r.createdAt.toISOString(),
-          }))}
+          tenantName={tenant.name}
+          pending={pendingRequests.map(mapRequest)}
+          resolved={resolvedRequests.map(mapRequest)}
         />
 
         <Card>

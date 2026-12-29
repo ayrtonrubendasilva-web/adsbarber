@@ -37,10 +37,8 @@ enum Modality {
 }
 
 enum AppointmentStatus {
-  PENDING // pendiente de confirmar
-  CONFIRMED // confirmado
-  IN_PROGRESS // en atención
-  COMPLETED // finalizado
+  PENDING // pendiente (estado inicial; el barbero luego marca asistió, ausente o lo elimina)
+  COMPLETED // finalizado (asistió)
   CANCELLED // cancelado
   NO_SHOW // ausente
 }
@@ -73,7 +71,13 @@ enum SubscriptionStatus {
 enum ServiceRequestStatus {
   PENDING
   CONFIRMED
+  REJECTED
   CANCELLED
+}
+
+enum ServiceRequestType {
+  WITH_APPOINTMENT // el cliente tenía un turno agendado
+  WALK_IN // atención por orden de llegada, sin turno previo
 }
 
 // ── TENANCY ────────────────────────────────────────────────
@@ -88,6 +92,9 @@ model Tenant {
   address     String?
   modality    Modality     @default(INDIVIDUAL)
   status      TenantStatus @default(ACTIVE)
+
+  // módulos habilitados por el superadmin: AGENDA, CLIENTES, FIDELIZACION, ESTADISTICAS
+  modules     String[]     @default(["AGENDA", "CLIENTES", "FIDELIZACION", "ESTADISTICAS"])
 
   // administrador propietario
   adminUserId String? @unique
@@ -187,6 +194,7 @@ model User {
   barberProfile Barber?
   createdVisits Visit[]       @relation("VisitCreatedBy")
   redeemedRewards Reward[]    @relation("RewardRedeemedBy")
+  resolvedRequests ServiceRequest[] @relation("ServiceRequestResolvedBy")
   auditLogs     AuditLog[]
 
   createdAt DateTime @default(now())
@@ -292,8 +300,11 @@ model Appointment {
   id         String            @id @default(cuid())
   tenantId   String
   tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customerId String
-  customer   Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String?
+  customer   Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  // Turnos cargados solo con nombre y apellido (sin DNI): no crean ficha de cliente.
+  guestName     String?
+  guestLastName String?
   serviceId  String
   service    Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   barberId   String
@@ -308,6 +319,7 @@ model Appointment {
   notes       String?
 
   visit Visit? // corte derivado de este turno
+  serviceRequest ServiceRequest? // solicitud de sello QR vinculada (a lo sumo una)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -384,8 +396,8 @@ model LoyaltyStamp {
   tenantId String
   cardId   String
   card     LoyaltyCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  visitId  String? // corte que generó el sello
-  visit    Visit?    @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  visitId  String? @unique // corte que generó el sello (un solo sello por visita)
+  visit    Visit?  @relation(fields: [visitId], references: [id], onDelete: SetNull)
   customerId String?
   customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
@@ -441,6 +453,7 @@ model Visit {
   reward   Reward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
 
   stamps LoyaltyStamp[]
+  serviceRequest ServiceRequest?
 
   createdAt DateTime @default(now())
 
@@ -460,13 +473,37 @@ model ServiceRequest {
   service    Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   barberId   String?
   barber     Barber?             @relation(fields: [barberId], references: [id], onDelete: SetNull)
-  status     ServiceRequestStatus @default(PENDING)
-  notes      String?
+
+  // Turno vinculado (a lo sumo una solicitud por turno, incluso rechazada)
+  appointmentId String?      @unique
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
+
+  type               ServiceRequestType   @default(WALK_IN)
+  status             ServiceRequestStatus @default(PENDING)
+  // Snapshot validado en el servidor al crear la solicitud (el cliente no puede alterarlo)
+  serviceNameSnapshot String?
+  priceSnapshot       Decimal?             @db.Decimal(10, 2)
+  serviceDate         DateTime             @default(now())
+  notes               String?
+
+  // Resolución por el barbero
+  rejectionReason  String?
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+  resolvedBy       User?     @relation("ServiceRequestResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  visitId          String?   @unique
+  visit            Visit?    @relation(fields: [visitId], references: [id], onDelete: SetNull)
+
+  // Clave única para impedir solicitudes walk-in pendientes duplicadas del mismo servicio.
+  // Se libera (null) al confirmar/rechazar para permitir una nueva visita más adelante.
+  dedupeKey String? @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId, status])
+  @@index([customerId, createdAt])
+  @@index([barberId])
 }
 
 // ── AUDITORÍA ───────────────────────────────────────────────

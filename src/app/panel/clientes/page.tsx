@@ -1,12 +1,12 @@
 import { Users } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { requireTenantUser } from "@/lib/access";
+import { requireTenantModule } from "@/lib/access";
 import { PageHeader } from "@/components/page-header";
 import { getTenantSettings } from "@/lib/services/settings";
 import { CustomersClient } from "./customers-client";
 
 export default async function CustomersPage() {
-  const { tenant } = await requireTenantUser();
+  const { tenant } = await requireTenantModule("CLIENTES");
   const settings = await getTenantSettings(tenant.id);
 
   const customers = await prisma.customer.findMany({

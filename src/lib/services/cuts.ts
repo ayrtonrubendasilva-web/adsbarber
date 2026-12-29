@@ -1,7 +1,43 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
+import { hasModule } from "@/lib/modules";
 import { logAudit } from "./audit";
+
+function isUniqueError(e: unknown): boolean {
+  return (
+    e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002"
+  );
+}
+
+function isConflictError(e: unknown): boolean {
+  return (
+    e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034"
+  );
+}
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function startOfTomorrow(): Date {
+  const d = startOfToday();
+  d.setDate(d.getDate() + 1);
+  return d;
+}
+
+async function isLoyaltyEnabled(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+): Promise<boolean> {
+  const tenant = await tx.tenant.findUnique({
+    where: { id: tenantId },
+    select: { modules: true },
+  });
+  return hasModule(tenant?.modules, "FIDELIZACION");
+}
 
 /** Suma un sello a la tarjeta y, si corresponde, genera un premio. */
 async function grantStamp(
@@ -12,6 +48,12 @@ async function grantStamp(
 ) {
   const settings = await tx.tenantSettings.findUnique({ where: { tenantId } });
   const stampsPer = settings?.stampsPerReward ?? 5;
+
+  // Un corte/visita solo puede generar un sello (además del unique en DB).
+  const existingStamp = await tx.loyaltyStamp.findUnique({ where: { visitId } });
+  if (existingStamp) {
+    throw new AppError("Este corte ya tiene un sello acreditado.", 409);
+  }
 
   let card = await tx.loyaltyCard.findUnique({ where: { customerId } });
   if (!card) {
@@ -46,67 +88,137 @@ async function grantStamp(
   return { reward };
 }
 
-/** Finaliza un turno → registra el corte, suma sello y verifica premio. */
+/**
+ * Finaliza un turno (Asistió) → registra el corte y acredita un sello.
+ * Si el turno no tenía cliente vinculado, se debe indicar customerId (resuelto por DNI).
+ */
 export async function completeAppointment(input: {
   tenantId: string;
   appointmentId: string;
   userId: string;
   serviceId?: string;
   price?: number;
+  /** Cliente a vincular cuando el turno se cargó solo con nombre y apellido. */
+  customerId?: string;
 }) {
-  return prisma.$transaction(
-    async (tx) => {
-      const appt = await tx.appointment.findFirst({
-        where: { id: input.appointmentId, tenantId: input.tenantId },
-        include: { service: true },
-      });
-      if (!appt) throw new AppError("Turno no encontrado.", 404);
-      if (appt.status === "COMPLETED")
-        throw new AppError("Este turno ya fue finalizado.", 400);
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const appt = await tx.appointment.findFirst({
+          where: { id: input.appointmentId, tenantId: input.tenantId },
+          include: { service: true },
+        });
+        if (!appt) throw new AppError("Turno no encontrado.", 404);
+        if (appt.status === "COMPLETED")
+          throw new AppError("Este turno ya fue finalizado.", 400);
+        if (appt.status !== "PENDING") {
+          throw new AppError(
+            "No se puede finalizar un turno cancelado o marcado como ausente.",
+            400,
+          );
+        }
 
-      const service = input.serviceId
-        ? await tx.service.findFirst({
-            where: { id: input.serviceId, tenantId: input.tenantId },
-          })
-        : appt.service;
-      if (!service) throw new AppError("Servicio no encontrado.", 404);
+        const customerId = appt.customerId ?? input.customerId ?? null;
+        if (!customerId) {
+          throw new AppError(
+            "Este turno no tiene un cliente vinculado. Ingresá el DNI para acreditarlo y sumar el sello.",
+            400,
+          );
+        }
+        const customer = await tx.customer.findFirst({
+          where: { id: customerId, tenantId: input.tenantId },
+        });
+        if (!customer) throw new AppError("Cliente no encontrado.", 404);
 
-      const price = input.price != null ? input.price : appt.price;
+        const service = input.serviceId
+          ? await tx.service.findFirst({
+              where: { id: input.serviceId, tenantId: input.tenantId },
+            })
+          : appt.service;
+        if (!service) throw new AppError("Servicio no encontrado.", 404);
 
-      const visit = await tx.visit.create({
-        data: {
-          tenantId: input.tenantId,
-          customerId: appt.customerId,
-          barberId: appt.barberId,
-          serviceId: service.id,
-          appointmentId: appt.id,
-          date: new Date(),
-          price,
-          isFree: false,
-          serviceNameSnapshot: service.name,
-          createdByUserId: input.userId,
-        },
-      });
+        if (input.price != null) {
+          if (!Number.isFinite(input.price) || input.price < 0) {
+            throw new AppError("Precio inválido.", 400);
+          }
+        }
+        const price = input.price != null ? input.price : appt.price;
 
-      await tx.appointment.update({
-        where: { id: appt.id },
-        data: { status: "COMPLETED" },
-      });
+        const alreadyVisited = await tx.visit.findUnique({
+          where: { appointmentId: appt.id },
+          select: { id: true },
+        });
+        if (alreadyVisited) {
+          throw new AppError("Este turno ya tiene un corte registrado.", 409);
+        }
 
-      const { reward } = await grantStamp(
-        tx,
-        input.tenantId,
-        appt.customerId,
-        visit.id,
+        const visit = await tx.visit.create({
+          data: {
+            tenantId: input.tenantId,
+            customerId,
+            barberId: appt.barberId,
+            serviceId: service.id,
+            appointmentId: appt.id,
+            date: new Date(),
+            price,
+            isFree: false,
+            serviceNameSnapshot: service.name,
+            createdByUserId: input.userId,
+          },
+        });
+
+        await tx.appointment.update({
+          where: { id: appt.id },
+          data: {
+            status: "COMPLETED",
+            customerId,
+            guestName: null,
+            guestLastName: null,
+            serviceId: service.id,
+            price,
+          },
+        });
+
+        // Si había una solicitud QR pendiente para este turno, queda rechazada
+        // (la atención ya se acreditó directamente desde el panel).
+        await tx.serviceRequest.updateMany({
+          where: {
+            tenantId: input.tenantId,
+            appointmentId: appt.id,
+            status: "PENDING",
+          },
+          data: {
+            status: "REJECTED",
+            rejectionReason: "El turno fue finalizado directamente por la barbería.",
+            resolvedAt: new Date(),
+            resolvedByUserId: input.userId,
+            dedupeKey: null,
+          },
+        });
+
+        let reward = null;
+        if (await isLoyaltyEnabled(tx, input.tenantId)) {
+          const r = await grantStamp(tx, input.tenantId, customerId, visit.id);
+          reward = r.reward;
+        }
+
+        return { visit, reward };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    if (isUniqueError(e) || isConflictError(e)) {
+      throw new AppError(
+        "Este turno ya fue finalizado o tiene un conflicto de concurrencia. Actualizá la agenda e intentá nuevamente.",
+        409,
       );
-
-      return { visit, reward };
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+    }
+    throw e;
+  }
 }
 
-/** Registra un corte manual (sin turno). */
+/** Registra un corte manual (sin turno) y acredita un sello si fidelización está activo. */
 export async function registerManualCut(input: {
   tenantId: string;
   customerId: string;
@@ -117,6 +229,9 @@ export async function registerManualCut(input: {
   userId: string;
   isFree?: boolean;
 }) {
+  if (!Number.isFinite(input.price) || input.price < 0) {
+    throw new AppError("Precio inválido.", 400);
+  }
   return prisma.$transaction(
     async (tx) => {
       const customer = await tx.customer.findFirst({
@@ -156,7 +271,7 @@ export async function registerManualCut(input: {
       });
 
       let reward = null;
-      if (!isFree) {
+      if (!isFree && (await isLoyaltyEnabled(tx, input.tenantId))) {
         const r = await grantStamp(tx, input.tenantId, input.customerId, visit.id);
         reward = r.reward;
       }
@@ -175,6 +290,16 @@ export async function redeemReward(input: {
   serviceId?: string;
   barberId?: string;
 }) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: input.tenantId },
+    select: { modules: true },
+  });
+  if (!hasModule(tenant?.modules, "FIDELIZACION")) {
+    throw new AppError(
+      "El módulo de Fidelización no está habilitado para esta barbería.",
+      403,
+    );
+  }
   return prisma.$transaction(
     async (tx) => {
       const reward = await tx.reward.findFirst({
@@ -246,56 +371,271 @@ export async function logCutAudit(input: {
   });
 }
 
-/** Confirma una solicitud de sello (QR / sin turno) → registra el corte y el sello. */
+/**
+ * Confirma una solicitud de sello QR y acredita exactamente un sello.
+ * - La solicitud debe estar PENDING (no se puede confirmar dos veces).
+ * - Si tiene turno, el turno debe seguir PENDING, pertenecer al cliente y no tener otro corte.
+ * - Si es walk-in, se valida que no exista ya un corte pago del mismo servicio hoy.
+ * - El precio/servicio/barbero salen de los snapshots/turno, nunca del navegador.
+ */
 export async function confirmServiceRequest(input: {
   tenantId: string;
   requestId: string;
   userId: string;
-  price?: number;
-  /** Barbero que confirma: se usa si la solicitud no tiene barbero asignado. */
+  /** Barbero que confirma: solo se usa si la solicitud no tiene barbero asignado. */
   barberId?: string;
+  /** Si quien confirma es BARBER, solo puede operar solicitudes propias (o sin asignar). */
+  barberScopeId?: string;
 }) {
-  return prisma.$transaction(
-    async (tx) => {
-      const req = await tx.serviceRequest.findFirst({
-        where: { id: input.requestId, tenantId: input.tenantId },
-        include: { service: true },
-      });
-      if (!req) throw new AppError("Solicitud no encontrada.", 404);
-      if (req.status !== "PENDING")
-        throw new AppError("La solicitud ya fue procesada.", 400);
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const req = await tx.serviceRequest.findFirst({
+          where: { id: input.requestId, tenantId: input.tenantId },
+          include: {
+            service: true,
+            appointment: { include: { service: true } },
+          },
+        });
+        if (!req) throw new AppError("Solicitud no encontrada.", 404);
+        if (req.status !== "PENDING") {
+          throw new AppError("La solicitud ya fue procesada.", 409);
+        }
+        if (
+          input.barberScopeId &&
+          req.barberId &&
+          req.barberId !== input.barberScopeId
+        ) {
+          throw new AppError(
+            "No podés acreditar solicitudes de otro barbero.",
+            403,
+          );
+        }
+        if (!(await isLoyaltyEnabled(tx, input.tenantId))) {
+          throw new AppError(
+            "El módulo de Fidelización no está habilitado para esta barbería.",
+            403,
+          );
+        }
 
-      const price =
-        input.price != null ? input.price : (req.service?.price ?? 0);
+        let customerId = req.customerId;
+        let serviceId = req.serviceId;
+        let serviceName = req.serviceNameSnapshot ?? req.service.name;
+        let price: Prisma.Decimal | number =
+          req.priceSnapshot ?? req.service.price;
+        let barberId: string | null = req.barberId ?? input.barberId ?? null;
+        let appointmentId: string | null = null;
 
-      const visit = await tx.visit.create({
-        data: {
-          tenantId: input.tenantId,
-          customerId: req.customerId,
-          barberId: req.barberId ?? input.barberId ?? null,
-          serviceId: req.serviceId,
-          date: new Date(),
-          price,
-          isFree: false,
-          serviceNameSnapshot: req.service?.name,
-          createdByUserId: input.userId,
-        },
-      });
+        if (req.type === "WITH_APPOINTMENT" || req.appointmentId) {
+          const appt = req.appointment;
+          if (!appt || appt.tenantId !== input.tenantId) {
+            throw new AppError("El turno vinculado ya no existe.", 409);
+          }
+          if (appt.customerId !== req.customerId) {
+            throw new AppError(
+              "El turno vinculado no pertenece al cliente de la solicitud.",
+              409,
+            );
+          }
+          if (appt.status === "COMPLETED") {
+            throw new AppError(
+              "El turno ya fue finalizado o acreditado. No se puede acreditar otro sello.",
+              409,
+            );
+          }
+          if (appt.status === "CANCELLED") {
+            throw new AppError("El turno vinculado está cancelado.", 409);
+          }
+          if (appt.status === "NO_SHOW") {
+            throw new AppError(
+              "El turno vinculado fue marcado como ausente.",
+              409,
+            );
+          }
+          const visitForAppt = await tx.visit.findUnique({
+            where: { appointmentId: appt.id },
+            select: { id: true },
+          });
+          if (visitForAppt) {
+            throw new AppError(
+              "El turno ya tiene un corte acreditado. No se puede acreditar otro sello.",
+              409,
+            );
+          }
+          customerId = req.customerId;
+          serviceId = appt.serviceId;
+          serviceName = appt.service?.name ?? serviceName;
+          price = appt.price;
+          barberId = appt.barberId;
+          appointmentId = appt.id;
+        } else if (barberId) {
+          const barber = await tx.barber.findFirst({
+            where: { id: barberId, tenantId: input.tenantId },
+            select: { id: true },
+          });
+          if (!barber) throw new AppError("Barbero no encontrado.", 404);
+        }
 
-      const { reward } = await grantStamp(
-        tx,
-        input.tenantId,
-        req.customerId,
-        visit.id,
+        // Evita acreditar dos veces la misma atención si ya existe un corte pago
+        // de ese servicio para el cliente en el día (ej. corte manual + QR).
+        const duplicateVisit = await tx.visit.findFirst({
+          where: {
+            tenantId: input.tenantId,
+            customerId,
+            serviceId,
+            isFree: false,
+            date: { gte: startOfToday(), lt: startOfTomorrow() },
+          },
+          select: { id: true },
+        });
+        if (duplicateVisit) {
+          throw new AppError(
+            "Ya existe un corte registrado hoy para este cliente con ese servicio. No se puede acreditar otro sello por la misma atención.",
+            409,
+          );
+        }
+
+        if (appointmentId) {
+          const completed = await tx.appointment.updateMany({
+            where: {
+              id: appointmentId,
+              tenantId: input.tenantId,
+              status: "PENDING",
+            },
+            data: { status: "COMPLETED" },
+          });
+          if (completed.count !== 1) {
+            throw new AppError(
+              "El turno ya no está pendiente y no puede acreditarse.",
+              409,
+            );
+          }
+        }
+
+        const visit = await tx.visit.create({
+          data: {
+            tenantId: input.tenantId,
+            customerId,
+            barberId,
+            serviceId,
+            appointmentId,
+            date: new Date(),
+            price,
+            isFree: false,
+            serviceNameSnapshot: serviceName,
+            createdByUserId: input.userId,
+          },
+        });
+
+        const resolved = await tx.serviceRequest.updateMany({
+          where: {
+            id: req.id,
+            tenantId: input.tenantId,
+            status: "PENDING",
+          },
+          data: {
+            status: "CONFIRMED",
+            visitId: visit.id,
+            resolvedAt: new Date(),
+            resolvedByUserId: input.userId,
+            dedupeKey: null,
+          },
+        });
+        if (resolved.count !== 1) {
+          throw new AppError("La solicitud ya fue procesada.", 409);
+        }
+
+        const { reward } = await grantStamp(
+          tx,
+          input.tenantId,
+          customerId,
+          visit.id,
+        );
+
+        return {
+          visit,
+          reward,
+          customerId,
+          appointmentId,
+          type: req.type,
+          serviceName,
+          requestId: req.id,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    if (isUniqueError(e) || isConflictError(e)) {
+      throw new AppError(
+        "La solicitud ya fue procesada o existe un conflicto de concurrencia. Actualizá la lista e intentá nuevamente.",
+        409,
       );
+    }
+    throw e;
+  }
+}
 
-      await tx.serviceRequest.update({
-        where: { id: req.id },
-        data: { status: "CONFIRMED" },
-      });
-
-      return { visit, reward };
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+/** Rechaza una solicitud pendiente (no acredita sello ni visita). */
+export async function rejectServiceRequest(input: {
+  tenantId: string;
+  requestId: string;
+  userId: string;
+  reason?: string;
+  barberScopeId?: string;
+}) {
+  const reason = input.reason?.trim() ? input.reason.trim().slice(0, 300) : null;
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        const req = await tx.serviceRequest.findFirst({
+          where: { id: input.requestId, tenantId: input.tenantId },
+        });
+        if (!req) throw new AppError("Solicitud no encontrada.", 404);
+        if (
+          input.barberScopeId &&
+          req.barberId &&
+          req.barberId !== input.barberScopeId
+        ) {
+          throw new AppError(
+            "No podés rechazar solicitudes de otro barbero.",
+            403,
+          );
+        }
+        const res = await tx.serviceRequest.updateMany({
+          where: {
+            id: req.id,
+            tenantId: input.tenantId,
+            status: "PENDING",
+          },
+          data: {
+            status: "REJECTED",
+            rejectionReason: reason,
+            resolvedAt: new Date(),
+            resolvedByUserId: input.userId,
+            dedupeKey: null,
+          },
+        });
+        if (res.count !== 1) {
+          throw new AppError("La solicitud ya fue procesada.", 409);
+        }
+        return {
+          customerId: req.customerId,
+          appointmentId: req.appointmentId,
+          type: req.type,
+          rejectionReason: reason,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    if (isConflictError(e)) {
+      throw new AppError(
+        "La solicitud ya fue procesada o existe un conflicto de concurrencia. Actualizá la lista e intentá nuevamente.",
+        409,
+      );
+    }
+    throw e;
+  }
 }

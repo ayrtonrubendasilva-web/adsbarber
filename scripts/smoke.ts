@@ -1,7 +1,18 @@
 import { PrismaClient, Role, Modality } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { createAppointment, rescheduleAppointment } from "../src/lib/services/booking";
-import { completeAppointment, registerManualCut, redeemReward } from "../src/lib/services/cuts";
+import {
+  completeAppointment,
+  confirmServiceRequest,
+  rejectServiceRequest,
+  registerManualCut,
+  redeemReward,
+} from "../src/lib/services/cuts";
+import {
+  createStampRequest,
+  getStampReceipt,
+  WALK_IN_LABEL,
+} from "../src/lib/services/stamp-requests";
 import {
   getAvailableSlots,
   getActiveBarbers,
@@ -349,7 +360,7 @@ async function main() {
       endsAt: new Date(yesterday.getTime() + 30 * 60000),
       price: 5000,
       durationMin: 30,
-      status: "CONFIRMED",
+      status: "PENDING",
       source: "MANUAL",
     },
   });
@@ -503,6 +514,432 @@ async function main() {
     check("reasignar turno cambia la hora", moved?.startsAt.getTime() === target.getTime());
   } else {
     check("reasignar turno cambia la hora (sin suficientes slots)", true);
+  }
+
+  // 13. Flujo QR de fidelización (8 escenarios)
+  console.log("\n→ Pruebas de solicitudes de sello por QR\n");
+
+  let dniSeq = 41000000;
+  async function makeQrCustomer(label: string) {
+    const dni = String(++dniSeq);
+    return prisma.customer.create({
+      data: { tenantId: tenant.id, name: label, lastName: "QR", dni },
+    });
+  }
+  async function makeQrService(label: string, price = 4000) {
+    return prisma.service.create({
+      data: { tenantId: tenant.id, name: label, price, durationMin: 30 },
+    });
+  }
+  async function makePendingQrAppt(
+    customerId: string,
+    serviceId: string,
+    price = 4000,
+    minutesFromNow = 120,
+  ) {
+    const startsAt = new Date(Date.now() + minutesFromNow * 60000);
+    return prisma.appointment.create({
+      data: {
+        tenantId: tenant.id,
+        customerId,
+        serviceId,
+        barberId: barber.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 30 * 60000),
+        price,
+        durationMin: 30,
+        status: "PENDING",
+        source: "MANUAL",
+      },
+    });
+  }
+  async function cardOf(customerId: string) {
+    return prisma.loyaltyCard.findUnique({ where: { customerId } });
+  }
+  async function expectFail(fn: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await fn();
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  // (1) Titular de turno solicita sello → comprobante del servidor, solicitud PENDING,
+  //     sello recién al confirmar el barbero; no se puede pedir dos veces por el turno.
+  {
+    const c = await makeQrCustomer("Titular");
+    const s = await makeQrService("QR Turno");
+    const appt = await makePendingQrAppt(c.id, s.id, 4200);
+    const receipt = await getStampReceipt({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    check(
+      "QR (1) comprobante usa datos del turno en servidor",
+      receipt.serviceName === s.name &&
+        receipt.price === 4200 &&
+        receipt.appointmentId === appt.id &&
+        receipt.dni === c.dni,
+      receipt,
+    );
+    const created = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    const reqRow = await prisma.serviceRequest.findUnique({
+      where: { id: created.requestId },
+    });
+    const beforeCard = await cardOf(c.id);
+    const beforeAppt = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    check(
+      "QR (1) solicitud queda PENDING sin acreditar sello todavía",
+      reqRow?.status === "PENDING" &&
+        (beforeCard?.totalStamps ?? 0) === 0 &&
+        beforeAppt?.status === "PENDING",
+      { reqRow, beforeCard },
+    );
+    const confirmed = await confirmServiceRequest({
+      tenantId: tenant.id,
+      requestId: created.requestId,
+      userId: admin.id,
+    });
+    const afterCard = await cardOf(c.id);
+    const afterReq = await prisma.serviceRequest.findUnique({
+      where: { id: created.requestId },
+    });
+    const afterAppt = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    const visit = await prisma.visit.findUnique({ where: { id: confirmed.visit.id } });
+    check(
+      "QR (1) confirmar acredita exactamente 1 sello y completa el turno",
+      afterCard?.totalStamps === 1 &&
+        afterCard?.stampsCurrent === 1 &&
+        afterAppt?.status === "COMPLETED" &&
+        afterReq?.status === "CONFIRMED" &&
+        afterReq?.visitId === confirmed.visit.id &&
+        visit?.appointmentId === appt.id,
+      { afterCard, afterAppt, afterReq },
+    );
+    const dupRequest = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    );
+    const dupConfirm = await expectFail(() =>
+      confirmServiceRequest({
+        tenantId: tenant.id,
+        requestId: created.requestId,
+        userId: admin.id,
+      }),
+    );
+    check(
+      "QR (1) no se puede volver a solicitar ni confirmar el mismo turno",
+      dupRequest && dupConfirm,
+    );
+  }
+
+  // (2) Llegada por orden de llegada (sin turno)
+  {
+    const c = await makeQrCustomer("Espontaneo");
+    const s = await makeQrService("QR Walkin", 3500);
+    const receipt = await getStampReceipt({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WALK_IN",
+      serviceId: s.id,
+      barberId: barber.id,
+    });
+    check(
+      "QR (2) walk-in etiqueta atención sin turno previo",
+      receipt.type === "WALK_IN" &&
+        receipt.attentionLabel === WALK_IN_LABEL &&
+        receipt.appointmentId === null &&
+        receipt.price === 3500 &&
+        receipt.barberId === barber.id,
+      receipt,
+    );
+    const created = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WALK_IN",
+      serviceId: s.id,
+      barberId: barber.id,
+    });
+    const confirmed = await confirmServiceRequest({
+      tenantId: tenant.id,
+      requestId: created.requestId,
+      userId: admin.id,
+    });
+    const card = await cardOf(c.id);
+    const visit = await prisma.visit.findUnique({ where: { id: confirmed.visit.id } });
+    check(
+      "QR (2) confirmar walk-in registra visita sin turno y 1 sello",
+      card?.totalStamps === 1 &&
+        visit?.appointmentId === null &&
+        visit?.serviceId === s.id &&
+        visit?.barberId === barber.id,
+      { card, visit },
+    );
+  }
+
+  // (3) Turno ya acreditado (finalizado desde panel) no se puede seleccionar/solicitar
+  {
+    const c = await makeQrCustomer("Acreditado");
+    const s = await makeQrService("QR Acreditado");
+    const appt = await makePendingQrAppt(c.id, s.id);
+    await completeAppointment({
+      tenantId: tenant.id,
+      appointmentId: appt.id,
+      userId: admin.id,
+    });
+    const blockedReceipt = await expectFail(() =>
+      getStampReceipt({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    );
+    const blockedRequest = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    );
+    const card = await cardOf(c.id);
+    check(
+      "QR (3) turno ya acreditado bloquea comprobante y solicitud (sin doble sello)",
+      blockedReceipt && blockedRequest && card?.totalStamps === 1,
+      card,
+    );
+  }
+
+  // (4) Solicitud duplicada del mismo servicio walk-in mientras está pendiente
+  {
+    const c = await makeQrCustomer("Duplicado");
+    const s = await makeQrService("QR Duplicado");
+    const first = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WALK_IN",
+      serviceId: s.id,
+      barberId: barber.id,
+    });
+    const secondBlocked = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WALK_IN",
+        serviceId: s.id,
+        barberId: barber.id,
+      }),
+    );
+    const count = await prisma.serviceRequest.count({
+      where: { tenantId: tenant.id, customerId: c.id },
+    });
+    check(
+      "QR (4) no permite dos solicitudes pendientes del mismo servicio",
+      secondBlocked && count === 1,
+      { count, first: first.requestId },
+    );
+  }
+
+  // (5) Corte manual registrado desde el panel y luego escaneo QR → no acredita doble
+  {
+    const c = await makeQrCustomer("ManualQR");
+    const s = await makeQrService("QR Manual");
+    await registerManualCut({
+      tenantId: tenant.id,
+      customerId: c.id,
+      serviceId: s.id,
+      barberId: barber.id,
+      price: 4000,
+      userId: admin.id,
+    });
+    const appt = await makePendingQrAppt(c.id, s.id);
+    const walkinBlocked = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WALK_IN",
+        serviceId: s.id,
+        barberId: barber.id,
+      }),
+    );
+    const apptBlocked = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    );
+    const card = await cardOf(c.id);
+    check(
+      "QR (5) corte manual previo bloquea solicitud QR del mismo servicio",
+      walkinBlocked && apptBlocked && card?.totalStamps === 1,
+      card,
+    );
+  }
+
+  // (6) El barbero rechaza la solicitud → sin sello, sin visita, no confirmable
+  {
+    const c = await makeQrCustomer("Rechazado");
+    const s = await makeQrService("QR Rechazo");
+    const appt = await makePendingQrAppt(c.id, s.id);
+    const created = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    const rejected = await rejectServiceRequest({
+      tenantId: tenant.id,
+      requestId: created.requestId,
+      userId: admin.id,
+      reason: "El servicio no coincide",
+    });
+    const reqRow = await prisma.serviceRequest.findUnique({
+      where: { id: created.requestId },
+    });
+    const visits = await prisma.visit.count({
+      where: { tenantId: tenant.id, customerId: c.id },
+    });
+    const card = await cardOf(c.id);
+    const apptRow = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    const confirmBlocked = await expectFail(() =>
+      confirmServiceRequest({
+        tenantId: tenant.id,
+        requestId: created.requestId,
+        userId: admin.id,
+      }),
+    );
+    const reRequestBlocked = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    );
+    check(
+      "QR (6) rechazo deja solicitud REJECTED con motivo, sin sello ni visita",
+      rejected.rejectionReason === "El servicio no coincide" &&
+        reqRow?.status === "REJECTED" &&
+        reqRow?.rejectionReason === "El servicio no coincide" &&
+        visits === 0 &&
+        (card?.totalStamps ?? 0) === 0 &&
+        apptRow?.status === "PENDING" &&
+        confirmBlocked &&
+        reRequestBlocked,
+      { reqRow, visits, card },
+    );
+  }
+
+  // (7) El cliente confirma el comprobante antes de que el barbero valide → no acredita solo
+  {
+    const c = await makeQrCustomer("Pendiente");
+    const s = await makeQrService("QR Pendiente");
+    const created = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WALK_IN",
+      serviceId: s.id,
+      barberId: barber.id,
+    });
+    const reqRow = await prisma.serviceRequest.findUnique({
+      where: { id: created.requestId },
+    });
+    const card = await cardOf(c.id);
+    const visits = await prisma.visit.count({
+      where: { tenantId: tenant.id, customerId: c.id },
+    });
+    const stamps = await prisma.loyaltyStamp.count({
+      where: { tenantId: tenant.id, customerId: c.id },
+    });
+    check(
+      "QR (7) confirmar comprobante crea PENDING sin visita ni sello",
+      reqRow?.status === "PENDING" &&
+        reqRow?.visitId === null &&
+        visits === 0 &&
+        stamps === 0 &&
+        (card?.totalStamps ?? 0) === 0,
+      { reqRow, card },
+    );
+  }
+
+  // (8) Dos solicitudes concurrentes para el mismo turno → solo una gana
+  {
+    const c = await makeQrCustomer("Concurrente");
+    const s = await makeQrService("QR Carrera");
+    const appt = await makePendingQrAppt(c.id, s.id);
+    const results = await Promise.allSettled([
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    ]);
+    const okCount = results.filter((r) => r.status === "fulfilled").length;
+    const reqCount = await prisma.serviceRequest.count({
+      where: { tenantId: tenant.id, appointmentId: appt.id },
+    });
+    check(
+      "QR (8) dos solicitudes concurrentes al mismo turno: solo 1 se crea",
+      okCount === 1 && reqCount === 1,
+      { okCount, reqCount },
+    );
+
+    const winner = results.find((r) => r.status === "fulfilled");
+    const winnerId =
+      winner && winner.status === "fulfilled" ? winner.value.requestId : null;
+    if (winnerId) {
+      const confirmResults = await Promise.allSettled([
+        confirmServiceRequest({
+          tenantId: tenant.id,
+          requestId: winnerId,
+          userId: admin.id,
+        }),
+        confirmServiceRequest({
+          tenantId: tenant.id,
+          requestId: winnerId,
+          userId: admin.id,
+        }),
+      ]);
+      const confirmOk = confirmResults.filter(
+        (r) => r.status === "fulfilled",
+      ).length;
+      const stamps = await prisma.loyaltyStamp.count({
+        where: { tenantId: tenant.id, customerId: c.id },
+      });
+      const visits = await prisma.visit.count({
+        where: { tenantId: tenant.id, customerId: c.id },
+      });
+      const card = await cardOf(c.id);
+      check(
+        "QR (8) dos confirmaciones concurrentes: solo 1 acredita sello y visita",
+        confirmOk === 1 && stamps === 1 && visits === 1 && card?.totalStamps === 1,
+        { confirmOk, stamps, visits, card },
+      );
+    } else {
+      check("QR (8) dos confirmaciones concurrentes: solo 1 acredita sello", false);
+    }
   }
 
   // limpieza
