@@ -148,7 +148,7 @@ export function RequestsSection({
             <div className="break-words font-medium">{r.customerName}</div>
             <div className="text-xs text-muted-foreground">DNI {r.dni}</div>
             {r.guestName && (
-              <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
+              <div className="mt-1.5 break-words rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
                 Turno cargado sin DNI a nombre de: {r.guestName}
               </div>
             )}
@@ -228,10 +228,13 @@ export function RequestsSection({
               {pending.map((r) => (
                 <div
                   key={r.id}
-                  className="rounded-xl border bg-background p-4 shadow-sm"
+                  className="min-w-0 rounded-xl border bg-background p-3.5 shadow-sm sm:p-4"
                 >
-                  <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <Badge variant={r.type === "WALK_IN" ? "brand" : "secondary"}>
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <Badge
+                      variant={r.type === "WALK_IN" ? "brand" : "secondary"}
+                      className="h-auto max-w-full whitespace-normal text-left leading-snug"
+                    >
                       {r.type === "WALK_IN"
                         ? "Por orden de llegada — Sin turno previo"
                         : "Tenía turno agendado"}
@@ -289,50 +292,54 @@ export function RequestsSection({
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="divide-y">
+            <div className="space-y-3">
               {resolved.map((r) => (
                 <div
                   key={r.id}
-                  className="flex flex-col gap-2 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3"
+                  className="min-w-0 rounded-xl border bg-background p-3.5 shadow-sm sm:p-4"
                 >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{r.customerName}</span>
-                      <Badge variant={SERVICE_REQUEST_STATUS_BADGE[r.status]}>
-                        {SERVICE_REQUEST_STATUS[r.status]}
-                      </Badge>
-                    </div>
-                    <div className="mt-1 text-xs text-muted-foreground">
-                      {r.serviceName} · {formatCurrency(r.price)}
-                      {r.barberName ? ` · ${r.barberName}` : ""} ·{" "}
-                      {formatDateTime(r.dateTime)}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {SERVICE_REQUEST_TYPE_LABELS[r.type]}
-                      {r.resolvedAt
-                        ? ` · Resuelta ${formatDateTime(r.resolvedAt)}`
-                        : ""}
-                      {r.resolvedByName ? ` por ${r.resolvedByName}` : ""}
-                    </div>
-                    {r.status === "REJECTED" && (
-                      <div className="mt-1 flex items-start gap-1.5 text-xs text-destructive">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {r.rejectionReason
-                            ? `Motivo: ${r.rejectionReason}`
-                            : "Rechazada sin motivo indicado."}
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="break-words font-medium">
+                          {r.customerName}
                         </span>
+                        <Badge variant={SERVICE_REQUEST_STATUS_BADGE[r.status]}>
+                          {SERVICE_REQUEST_STATUS[r.status]}
+                        </Badge>
                       </div>
-                    )}
+                      <div className="mt-1 break-words text-xs text-muted-foreground">
+                        {r.serviceName} · {formatCurrency(r.price)}
+                        {r.barberName ? ` · ${r.barberName}` : ""} ·{" "}
+                        {formatDateTime(r.dateTime)}
+                      </div>
+                      <div className="break-words text-xs text-muted-foreground">
+                        {SERVICE_REQUEST_TYPE_LABELS[r.type]}
+                        {r.resolvedAt
+                          ? ` · Resuelta ${formatDateTime(r.resolvedAt)}`
+                          : ""}
+                        {r.resolvedByName ? ` por ${r.resolvedByName}` : ""}
+                      </div>
+                      {r.status === "REJECTED" && (
+                        <div className="mt-1 flex items-start gap-1.5 text-xs text-destructive">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span className="min-w-0 break-words">
+                            {r.rejectionReason
+                              ? `Motivo: ${r.rejectionReason}`
+                              : "Rechazada sin motivo indicado."}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9 w-full shrink-0 sm:h-8 sm:w-auto"
+                      onClick={() => setReceiptRow(r)}
+                    >
+                      <Eye className="h-4 w-4" /> Ver comprobante
+                    </Button>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="w-full sm:w-auto"
-                    onClick={() => setReceiptRow(r)}
-                  >
-                    <Eye className="h-4 w-4" /> Ver comprobante
-                  </Button>
                 </div>
               ))}
             </div>

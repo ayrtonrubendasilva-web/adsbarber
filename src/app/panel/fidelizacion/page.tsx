@@ -6,14 +6,7 @@ import { requireTenantModule } from "@/lib/access";
 import { PageHeader, StatCard } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getTenantSettings } from "@/lib/services/settings";
 import { shortCode, toNumber } from "@/lib/utils";
@@ -174,63 +167,66 @@ export default async function FidelityPage() {
                 description="Cuando registres clientes y cortes, aparecerán aquí."
               />
             ) : (
-              <Table className="min-w-[680px]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>DNI</TableHead>
-                    <TableHead>Progreso</TableHead>
-                    <TableHead className="text-right">Disponibles</TableHead>
-                    <TableHead className="text-right">Canjeados</TableHead>
-                    <TableHead className="text-right">Acción</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {cards.map((c) => (
-                    <TableRow key={c.id}>
-                      <TableCell className="font-medium">
-                        {c.customer.name} {c.customer.lastName}
-                      </TableCell>
-                      <TableCell>{c.customer.dni}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <div className="flex gap-0.5">
-                            {Array.from({ length: stampsPer }).map((_, i) => (
-                              <Star
-                                key={i}
-                                className={
-                                  i < c.stampsCurrent
-                                    ? "h-3.5 w-3.5 fill-brand text-brand"
-                                    : "h-3.5 w-3.5 text-muted-foreground/30"
-                                }
-                              />
-                            ))}
-                          </div>
-                          <span className="text-xs text-muted-foreground">
-                            {c.stampsCurrent}/{stampsPer}
-                          </span>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {cards.map((c) => (
+                  <div
+                    key={c.id}
+                    className="min-w-0 rounded-xl border bg-background p-3.5 shadow-sm sm:p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="break-words text-sm font-semibold">
+                          {c.customer.name} {c.customer.lastName}
                         </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {c.rewardsAvailable > 0 ? (
-                          <Badge variant="success">{c.rewardsAvailable}</Badge>
-                        ) : (
-                          "—"
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">{c.rewardsRedeemed}</TableCell>
-                      <TableCell className="text-right">
-                        <Link
-                          href={`/panel/clientes/${c.customerId}`}
-                          className="text-sm text-primary hover:underline"
-                        >
+                        <div className="text-xs text-muted-foreground">
+                          DNI {c.customer.dni}
+                        </div>
+                      </div>
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0 sm:h-8"
+                      >
+                        <Link href={`/panel/clientes/${c.customerId}`}>
                           Ver ficha
                         </Link>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                      </Button>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap gap-0.5">
+                        {Array.from({ length: stampsPer }).map((_, i) => (
+                          <Star
+                            key={i}
+                            className={
+                              i < c.stampsCurrent
+                                ? "h-3.5 w-3.5 fill-brand text-brand"
+                                : "h-3.5 w-3.5 text-muted-foreground/30"
+                            }
+                          />
+                        ))}
+                      </div>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {c.stampsCurrent}/{stampsPer}
+                      </span>
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={c.rewardsAvailable > 0 ? "success" : "muted"}
+                      >
+                        {c.rewardsAvailable} disponible
+                        {c.rewardsAvailable === 1 ? "" : "s"}
+                      </Badge>
+                      <Badge variant="outline">
+                        {c.rewardsRedeemed} canjeado
+                        {c.rewardsRedeemed === 1 ? "" : "s"}
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>

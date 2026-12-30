@@ -12,14 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Card, CardContent } from "@/components/ui/card";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Dialog,
   DialogContent,
@@ -30,7 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
-import { buildWhatsAppUrl, formatDate } from "@/lib/utils";
+import { buildWhatsAppUrl, formatDate, initials } from "@/lib/utils";
 
 type CustomerRow = {
   id: string;
@@ -122,79 +116,89 @@ export function CustomersClient({
           }
         />
       ) : (
-        <div className="rounded-xl border bg-card">
-          <Table className="min-w-[760px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Cliente</TableHead>
-                <TableHead>DNI</TableHead>
-                <TableHead>WhatsApp</TableHead>
-                <TableHead>Fidelización</TableHead>
-                <TableHead>Registro</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell className="font-medium">
-                    {c.name} {c.lastName}
-                  </TableCell>
-                  <TableCell>{c.dni}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <div className="flex items-center gap-1.5">
-                      <span>{c.whatsapp ?? "—"}</span>
-                      {c.whatsapp && buildWhatsAppUrl(c.whatsapp) && (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filtered.map((c) => {
+            const whatsappUrl = c.whatsapp ? buildWhatsAppUrl(c.whatsapp) : null;
+            return (
+              <Card key={c.id} className="min-w-0">
+                <CardContent className="space-y-3 p-4 sm:p-6">
+                  <div className="flex items-start gap-3">
+                    <Avatar className="h-11 w-11 shrink-0">
+                      <AvatarFallback>
+                        {initials(c.name, c.lastName)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words font-semibold">
+                        {c.name} {c.lastName}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        DNI {c.dni}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="brand">
+                      <Star className="h-3 w-3" /> {c.stampsCurrent}/{stampsPerReward} sellos
+                    </Badge>
+                    {c.rewardsAvailable > 0 && (
+                      <Badge variant="success">
+                        +{c.rewardsAvailable} premio
+                        {c.rewardsAvailable === 1 ? "" : "s"}
+                      </Badge>
+                    )}
+                  </div>
+
+                  <div className="space-y-1 text-sm">
+                    <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                      <MessageCircle className="h-4 w-4 shrink-0" />
+                      {c.whatsapp ? (
+                        <span className="min-w-0 break-all">{c.whatsapp}</span>
+                      ) : (
+                        <span>Sin WhatsApp</span>
+                      )}
+                      {whatsappUrl && (
                         <a
-                          href={buildWhatsAppUrl(c.whatsapp)!}
+                          href={whatsappUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Enviar mensaje por WhatsApp"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-success transition-colors hover:bg-success/10"
+                          aria-label={`Enviar WhatsApp a ${c.name} ${c.lastName}`}
+                          className="ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-success transition-colors hover:bg-success/10"
                         >
                           <MessageCircle className="h-4 w-4" />
-                          <span className="sr-only">Enviar WhatsApp</span>
                         </a>
                       )}
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="brand">
-                        <Star className="h-3 w-3" /> {c.stampsCurrent}/{stampsPerReward}
-                      </Badge>
-                      {c.rewardsAvailable > 0 && (
-                        <Badge variant="success">+{c.rewardsAvailable} premio</Badge>
-                      )}
+                    <div className="text-xs text-muted-foreground">
+                      Registrado el {formatDate(c.createdAt)}
                     </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatDate(c.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => router.push(`/panel/clientes/${c.id}`)}
-                        title="Ver ficha"
-                      >
-                        <CreditCard className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={() => openEdit(c)}
-                        title="Editar"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t pt-3">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 sm:h-8"
+                      onClick={() => router.push(`/panel/clientes/${c.id}`)}
+                    >
+                      <CreditCard className="h-4 w-4" /> Ver ficha
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="h-10 w-10 sm:h-8 sm:w-8"
+                      onClick={() => openEdit(c)}
+                      aria-label={`Editar ${c.name} ${c.lastName}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 

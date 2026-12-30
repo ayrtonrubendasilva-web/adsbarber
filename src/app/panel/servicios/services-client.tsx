@@ -14,14 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -125,58 +118,77 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
           }
         />
       ) : (
-        <div className="rounded-xl border bg-card">
-          <Table className="min-w-[660px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Servicio</TableHead>
-                <TableHead>Categoría</TableHead>
-                <TableHead className="text-right">Precio</TableHead>
-                <TableHead className="text-right">Duración</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {services.map((s) => (
-                <TableRow key={s.id}>
-                  <TableCell>
-                    <div className="font-medium">{s.name}</div>
-                    {s.description && (
-                      <div className="max-w-xs truncate text-xs text-muted-foreground">
-                        {s.description}
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {services.map((s) => (
+            <Card key={s.id} className={s.active ? "min-w-0" : "min-w-0 opacity-70"}>
+              <CardContent className="space-y-3 p-4 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="break-words font-semibold">{s.name}</div>
+                    {s.category && (
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {s.category}
                       </div>
                     )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{s.category ?? "—"}</TableCell>
-                  <TableCell className="text-right font-medium">
+                  </div>
+                  <Badge
+                    variant={s.active ? "success" : "muted"}
+                    className="shrink-0"
+                  >
+                    {s.active ? "Activo" : "Inactivo"}
+                  </Badge>
+                </div>
+
+                {s.description && (
+                  <p className="break-words text-sm text-muted-foreground">
+                    {s.description}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-lg font-bold text-brand">
                     {formatCurrency(s.price)}
-                  </TableCell>
-                  <TableCell className="text-right text-muted-foreground">
-                    {s.durationMin} min
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={s.active ? "success" : "muted"}>
-                      {s.active ? "Activo" : "Inactivo"}
+                  </span>
+                  <Badge variant="outline">{s.durationMin} min</Badge>
+                  {s.barberCount > 0 && (
+                    <Badge variant="outline">
+                      {s.barberCount} barbero{s.barberCount === 1 ? "" : "s"}
                     </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon-sm" onClick={() => openEdit(s)} aria-label={`Editar ${s.name}`}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => doToggle(s)} aria-label={s.active ? `Desactivar ${s.name}` : `Activar ${s.name}`}>
-                        {s.active ? <Ban className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                      </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => setDeleting(s)} aria-label={`Eliminar ${s.name}`}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-1 border-t pt-2">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-10 w-10 sm:h-8 sm:w-8"
+                    onClick={() => openEdit(s)}
+                    aria-label={`Editar ${s.name}`}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-10 w-10 sm:h-8 sm:w-8"
+                    onClick={() => doToggle(s)}
+                    aria-label={s.active ? `Desactivar ${s.name}` : `Activar ${s.name}`}
+                  >
+                    {s.active ? <Ban className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="h-10 w-10 sm:h-8 sm:w-8"
+                    onClick={() => setDeleting(s)}
+                    aria-label={`Eliminar ${s.name}`}
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       )}
 
