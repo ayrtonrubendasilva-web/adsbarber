@@ -24,6 +24,7 @@ services:
       DATABASE_URL: postgresql://adsbarber:AdsBarber%212026@db:5432/adsbarber?schema=public
       SESSION_SECRET: cambia-este-secreto-por-uno-largo-y-aleatorio
       NEXT_PUBLIC_APP_URL: http://localhost:3000
+      TZ: America/Argentina/Buenos_Aires
     ports:
       - "3000:3000"
 

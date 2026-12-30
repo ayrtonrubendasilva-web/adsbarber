@@ -41,21 +41,30 @@ export function timeToMinutes(time: string): number {
   return h * 60 + (m || 0);
 }
 
+/** Zona horaria de referencia de la plataforma (Argentina, UTC-3 sin DST). */
+export const APP_TIMEZONE = "America/Argentina/Buenos_Aires";
+
 export function formatTime(date: Date | string | number): string {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: APP_TIMEZONE,
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(date));
 }
 
-/** Hora local en formato 24h "HH:mm" (estable, sin AM/PM del locale). */
+/** Hora en formato 24h "HH:mm" en hora argentina (estable en servidor y cliente). */
 export function formatTime24(date: Date | string | number): string {
-  const d = new Date(date);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return new Intl.DateTimeFormat("es-AR", {
+    timeZone: APP_TIMEZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(date));
 }
 
 export function formatDate(date: Date | string | number): string {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: APP_TIMEZONE,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -64,6 +73,7 @@ export function formatDate(date: Date | string | number): string {
 
 export function formatDateTime(date: Date | string | number): string {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: APP_TIMEZONE,
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -74,10 +84,36 @@ export function formatDateTime(date: Date | string | number): string {
 
 export function formatDayLong(date: Date | string | number): string {
   return new Intl.DateTimeFormat("es-AR", {
+    timeZone: APP_TIMEZONE,
     weekday: "long",
     day: "numeric",
     month: "long",
   }).format(new Date(date));
+}
+
+/**
+ * Rango [inicio, fin) del día actual en hora argentina, como instantes UTC.
+ * Argentina es UTC-3 todo el año: 00:00 ART = 03:00 UTC.
+ */
+export function argentinaDayRange(reference: Date = new Date()): {
+  start: Date;
+  end: Date;
+} {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: APP_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(reference);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value);
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  return {
+    start: new Date(Date.UTC(year, month - 1, day, 3, 0, 0, 0)),
+    end: new Date(Date.UTC(year, month - 1, day + 1, 3, 0, 0, 0)),
+  };
 }
 
 export function initials(name: string, lastName?: string | null): string {
@@ -108,6 +144,16 @@ export function toDateKey(date: Date): string {
 export function parseDateKey(key: string): Date {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
+}
+
+/** Normaliza nombres para comparar (sin tildes, minúsculas, espacios simples). */
+export function normalizePersonName(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** Genera una URL de WhatsApp (wa.me) a partir de un teléfono guardado. */

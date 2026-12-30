@@ -45,6 +45,8 @@ export type RequestRow = {
   id: string;
   customerName: string;
   dni: string;
+  /** Nombre original del turno cargado sin DNI, si la solicitud lo reclamó. */
+  guestName: string | null;
   serviceName: string;
   price: number;
   barberName: string | null;
@@ -70,6 +72,7 @@ function toReceipt(row: RequestRow, tenantName: string) {
     customerName: row.customerNameForReceipt,
     customerLastName: row.customerLastNameForReceipt,
     dni: row.dni,
+    guestName: row.guestName,
     serviceName: row.serviceName,
     barberName: row.barberName,
     dateTime: row.dateTime,
@@ -144,6 +147,11 @@ export function RequestsSection({
             <div className="text-xs text-muted-foreground">Cliente</div>
             <div className="font-medium">{r.customerName}</div>
             <div className="text-xs text-muted-foreground">DNI {r.dni}</div>
+            {r.guestName && (
+              <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
+                Turno cargado sin DNI a nombre de: {r.guestName}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-start gap-2">

@@ -40,6 +40,8 @@ export async function confirmServiceRequestAction(input: {
         appointmentId: result.appointmentId,
         type: result.type,
         serviceName: result.serviceName,
+        isGuestAppointment: result.isGuestAppointment,
+        linkedGuestName: result.linkedGuestName,
       },
     });
     return { rewardCreated: result.reward != null };
@@ -76,6 +78,7 @@ export async function rejectServiceRequestAction(input: {
         appointmentId: result.appointmentId,
         type: result.type,
         reason: result.rejectionReason,
+        unlinkedGuestAppointment: result.unlinkedGuestAppointment,
       },
     });
     return {};

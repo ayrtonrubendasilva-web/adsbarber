@@ -73,6 +73,11 @@ export type PublicAppointment = {
   price: number;
   startsAt: string;
   state: PublicAppointmentState;
+  /** true si el turno se cargó solo con nombre y apellido (sin DNI). */
+  isGuest?: boolean;
+  guestName?: string | null;
+  /** true si el nombre cargado coincide con el del cliente identificado. */
+  nameMatches?: boolean;
 };
 
 export type PublicRequest = {
@@ -97,6 +102,7 @@ type ReceiptData = {
   customerName: string;
   customerLastName: string;
   dni: string;
+  guestName: string | null;
   serviceId: string;
   serviceName: string;
   barberId: string | null;
@@ -337,6 +343,7 @@ export function FidelityPortal({
   services,
   barbers,
   appointments,
+  guestAppointments,
   requests,
   visits,
 }: {
@@ -353,6 +360,7 @@ export function FidelityPortal({
   services: { id: string; name: string; price: number }[];
   barbers: { id: string; name: string }[];
   appointments: PublicAppointment[];
+  guestAppointments: PublicAppointment[];
   requests: PublicRequest[];
   visits: { id: string; serviceName: string; date: string; isFree: boolean }[];
 }) {
@@ -368,6 +376,10 @@ export function FidelityPortal({
   const [viewRequest, setViewRequest] = useState<PublicRequest | null>(null);
 
   const selectable = appointments.filter((a) => a.state === "SELECTABLE");
+  const hasAnyAppointment =
+    appointments.length > 0 || guestAppointments.length > 0;
+  const hasSelectable =
+    selectable.length > 0 || guestAppointments.length > 0;
   const selectedService = services.find((s) => s.id === serviceId) ?? null;
 
   function resetFlow() {
@@ -460,6 +472,7 @@ export function FidelityPortal({
       customerName: customer.name,
       customerLastName: customer.lastName,
       dni: customer.dni,
+      guestName: null,
       serviceId: "",
       serviceName: r.serviceName,
       barberId: null,
@@ -474,6 +487,75 @@ export function FidelityPortal({
           : "Tenía turno agendado",
       notes: r.notes,
     };
+  }
+
+  function renderAppointmentCard(a: PublicAppointment) {
+    const canSelect = a.state === "SELECTABLE";
+    const selected = apptId === a.id;
+    return (
+      <button
+        key={a.id}
+        type="button"
+        disabled={!canSelect}
+        onClick={() => canSelect && setApptId(a.id)}
+        className={cn(
+          "w-full rounded-xl border p-4 text-left transition-all",
+          canSelect
+            ? selected
+              ? "border-brand bg-brand/10 ring-2 ring-brand/40"
+              : "border-border bg-background hover:border-brand/50 hover:bg-brand/5"
+            : "cursor-not-allowed border-border bg-muted/40 opacity-70",
+        )}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 font-semibold">
+              <Scissors className="h-4 w-4 shrink-0 text-brand" />
+              <span className="truncate">{a.serviceName}</span>
+            </div>
+            {a.isGuest && (
+              <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
+                Cargado sin DNI a nombre de:{" "}
+                <span className="font-semibold">
+                  {a.guestName ?? "Sin nombre"}
+                </span>
+              </div>
+            )}
+            <div className="mt-1.5 space-y-0.5 text-sm text-muted-foreground">
+              <div className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                {formatDateTime(a.startsAt)}
+              </div>
+              <div>Barbero: {a.barberName ?? "A confirmar"}</div>
+              <div>Turno #{a.code}</div>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            {a.nameMatches && (
+              <Badge variant="success">Coincide con tu nombre</Badge>
+            )}
+            <Badge variant={APPT_STATE_BADGE[a.state]}>
+              {APPT_STATE_LABEL[a.state]}
+            </Badge>
+            <span className="text-sm font-semibold">
+              {formatCurrency(a.price)}
+            </span>
+            {canSelect && (
+              <span
+                className={cn(
+                  "flex h-6 w-6 items-center justify-center rounded-full border-2",
+                  selected
+                    ? "border-brand bg-brand text-white"
+                    : "border-muted-foreground/40",
+                )}
+              >
+                {selected && <CheckCircle2 className="h-4 w-4" />}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+    );
   }
 
   return (
@@ -633,80 +715,43 @@ export function FidelityPortal({
               </span>
             </div>
 
-            {appointments.length === 0 ? (
+            {!hasAnyAppointment ? (
               <div className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-                No tenés turnos registrados en esta barbería. Si te atendiste
-                sin turno, volvé y elegí &ldquo;Llegué por orden de llegada&rdquo;.
+                No tenés turnos registrados para hoy en esta barbería. Si te
+                atendiste sin turno, volvé y elegí &ldquo;Llegué por orden de
+                llegada&rdquo;.
               </div>
             ) : (
               <>
-                {selectable.length === 0 && (
+                {!hasSelectable && (
                   <p className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
                     No tenés turnos pendientes para acreditar. Si ya te
                     atendiste, pedile a tu barbero que registre tu corte.
                   </p>
                 )}
-                <div className="space-y-2.5">
-                  {appointments.map((a) => {
-                    const canSelect = a.state === "SELECTABLE";
-                    const selected = apptId === a.id;
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        disabled={!canSelect}
-                        onClick={() => canSelect && setApptId(a.id)}
-                        className={cn(
-                          "w-full rounded-xl border p-4 text-left transition-all",
-                          canSelect
-                            ? selected
-                              ? "border-brand bg-brand/10 ring-2 ring-brand/40"
-                              : "border-border bg-background hover:border-brand/50 hover:bg-brand/5"
-                            : "cursor-not-allowed border-border bg-muted/40 opacity-70",
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 font-semibold">
-                              <Scissors className="h-4 w-4 shrink-0 text-brand" />
-                              <span className="truncate">{a.serviceName}</span>
-                            </div>
-                            <div className="mt-1.5 space-y-0.5 text-sm text-muted-foreground">
-                              <div className="flex items-center gap-1.5">
-                                <Clock className="h-3.5 w-3.5 shrink-0" />
-                                {formatDateTime(a.startsAt)}
-                              </div>
-                              <div>
-                                Barbero: {a.barberName ?? "A confirmar"}
-                              </div>
-                              <div>Turno #{a.code}</div>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 flex-col items-end gap-2">
-                            <Badge variant={APPT_STATE_BADGE[a.state]}>
-                              {APPT_STATE_LABEL[a.state]}
-                            </Badge>
-                            <span className="text-sm font-semibold">
-                              {formatCurrency(a.price)}
-                            </span>
-                            {canSelect && (
-                              <span
-                                className={cn(
-                                  "flex h-6 w-6 items-center justify-center rounded-full border-2",
-                                  selected
-                                    ? "border-brand bg-brand text-white"
-                                    : "border-muted-foreground/40",
-                                )}
-                              >
-                                {selected && <CheckCircle2 className="h-4 w-4" />}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+
+                {appointments.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-sm font-semibold">
+                      Mis turnos de hoy
+                    </h3>
+                    {appointments.map((a) => renderAppointmentCard(a))}
+                  </div>
+                )}
+
+                {guestAppointments.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-sm font-semibold">
+                      Turnos de hoy cargados sin DNI
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Estos turnos se cargaron solo con nombre y apellido. Si
+                      alguno es tuyo, elegilo: cuando tu barbero confirme el
+                      servicio, el turno queda vinculado a tu ficha.
+                    </p>
+                    {guestAppointments.map((a) => renderAppointmentCard(a))}
+                  </div>
+                )}
               </>
             )}
 

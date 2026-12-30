@@ -3,7 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { getTenantSettings } from "@/lib/services/settings";
 import { hasModule } from "@/lib/modules";
 import { getPublicCustomerId } from "@/lib/public-session";
-import { shortCode, toNumber } from "@/lib/utils";
+import {
+  argentinaDayRange,
+  normalizePersonName,
+  shortCode,
+  toNumber,
+} from "@/lib/utils";
 import {
   FidelityEntry,
   FidelityPortal,
@@ -109,11 +114,9 @@ export default async function PublicFidelityPage({
     );
   }
 
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setHours(0, 0, 0, 0);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  const today = argentinaDayRange();
 
-  const [servicesRaw, barbersRaw, appointmentsRaw, requestsRaw] =
+  const [servicesRaw, barbersRaw, appointmentsRaw, guestAppointmentsRaw, requestsRaw] =
     await Promise.all([
       prisma.service.findMany({
         where: { tenantId: tenant.id, active: true },
@@ -124,11 +127,12 @@ export default async function PublicFidelityPage({
         include: { user: { select: { name: true, lastName: true } } },
         orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
       }),
+      // Turnos de hoy ya vinculados a este cliente.
       prisma.appointment.findMany({
         where: {
           tenantId: tenant.id,
           customerId: customer.id,
-          startsAt: { gte: sevenDaysAgo },
+          startsAt: { gte: today.start, lt: today.end },
         },
         include: {
           service: true,
@@ -138,6 +142,24 @@ export default async function PublicFidelityPage({
         },
         orderBy: { startsAt: "desc" },
         take: 30,
+      }),
+      // Turnos de hoy cargados solo con nombre y apellido (sin DNI) que todavía
+      // no fueron reclamados ni acreditados: el cliente puede elegir el suyo.
+      prisma.appointment.findMany({
+        where: {
+          tenantId: tenant.id,
+          customerId: null,
+          status: "PENDING",
+          startsAt: { gte: today.start, lt: today.end },
+          visit: { is: null },
+          serviceRequest: { is: null },
+        },
+        include: {
+          service: true,
+          barber: { include: { user: { select: { name: true, lastName: true } } } },
+        },
+        orderBy: { startsAt: "asc" },
+        take: 50,
       }),
       prisma.serviceRequest.findMany({
         where: { tenantId: tenant.id, customerId: customer.id },
@@ -160,6 +182,13 @@ export default async function PublicFidelityPage({
       }),
     ]);
 
+  const barberNameOf = (a: {
+    barber?: { user?: { name: string; lastName: string } | null } | null;
+  }): string | null =>
+    a.barber?.user
+      ? `${a.barber.user.name} ${a.barber.user.lastName}`.trim()
+      : null;
+
   const appointments: PublicAppointment[] = appointmentsRaw.map((a) => {
     let state: PublicAppointmentState;
     if (a.visit || a.status === "COMPLETED") state = "CREDITED";
@@ -173,19 +202,18 @@ export default async function PublicFidelityPage({
     else if (a.status === "NO_SHOW") state = "NO_SHOW";
     else state = "SELECTABLE";
 
-    const barberName = a.barber?.user
-      ? `${a.barber.user.name} ${a.barber.user.lastName}`.trim()
-      : null;
-
     return {
       id: a.id,
       code: shortCode(a.id),
       serviceId: a.serviceId,
       serviceName: a.service.name,
-      barberName,
+      barberName: barberNameOf(a),
       price: toNumber(a.price),
       startsAt: a.startsAt.toISOString(),
       state,
+      isGuest: false,
+      guestName: null,
+      nameMatches: false,
     };
   });
 
@@ -197,6 +225,42 @@ export default async function PublicFidelityPage({
     if (d !== 0) return d;
     return new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime();
   });
+
+  const customerFullName = normalizePersonName(
+    `${customer.name} ${customer.lastName}`,
+  );
+  const customerReverseName = normalizePersonName(
+    `${customer.lastName} ${customer.name}`,
+  );
+
+  const guestAppointments: PublicAppointment[] = guestAppointmentsRaw
+    .map((a) => {
+      const guestName =
+        `${a.guestName ?? ""} ${a.guestLastName ?? ""}`.trim() || null;
+      const normalizedGuest = normalizePersonName(guestName);
+      const nameMatches =
+        normalizedGuest.length > 0 &&
+        (normalizedGuest === customerFullName ||
+          normalizedGuest === customerReverseName);
+      return {
+        id: a.id,
+        code: shortCode(a.id),
+        serviceId: a.serviceId,
+        serviceName: a.service.name,
+        barberName: barberNameOf(a),
+        price: toNumber(a.price),
+        startsAt: a.startsAt.toISOString(),
+        state: "SELECTABLE" as PublicAppointmentState,
+        isGuest: true,
+        guestName,
+        nameMatches,
+      };
+    })
+    // Primero los que coinciden con el nombre del cliente, luego por hora.
+    .sort((a, b) => {
+      if (a.nameMatches !== b.nameMatches) return a.nameMatches ? -1 : 1;
+      return new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime();
+    });
 
   const requests: PublicRequest[] = requestsRaw.map((r) => {
     const appt = r.appointment;
@@ -253,6 +317,7 @@ export default async function PublicFidelityPage({
             name: `${b.user?.name ?? ""} ${b.user?.lastName ?? ""}`.trim(),
           }))}
           appointments={appointments}
+          guestAppointments={guestAppointments}
           requests={requests}
           visits={customer.visits.map((v) => ({
             id: v.id,

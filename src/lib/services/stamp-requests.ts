@@ -2,7 +2,7 @@ import { Prisma, type ServiceRequestType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { hasModule } from "@/lib/modules";
-import { toNumber, shortCode } from "@/lib/utils";
+import { argentinaDayRange, toNumber, shortCode } from "@/lib/utils";
 
 function isUniqueError(e: unknown): boolean {
   return (
@@ -16,18 +16,6 @@ function isConflictError(e: unknown): boolean {
   );
 }
 
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function startOfTomorrow(): Date {
-  const d = startOfToday();
-  d.setDate(d.getDate() + 1);
-  return d;
-}
-
 export const WALK_IN_LABEL = "Atención por orden de llegada — Sin turno previo.";
 
 export type StampReceipt = {
@@ -38,6 +26,8 @@ export type StampReceipt = {
   customerName: string;
   customerLastName: string;
   dni: string;
+  /** Nombre con el que se cargó un turno sin DNI (solo si aplica). */
+  guestName: string | null;
   serviceId: string;
   serviceName: string;
   barberId: string | null;
@@ -111,11 +101,24 @@ async function resolveContext(
         serviceRequest: { select: { id: true, status: true } },
       },
     });
-    if (!appt || appt.customerId !== customer.id) {
+    // Se acepta el turno si ya está vinculado a este cliente o si se cargó
+    // solo con nombre y apellido (sin DNI) y todavía no tiene cliente asignado.
+    if (!appt || (appt.customerId !== null && appt.customerId !== customer.id)) {
       throw new AppError(
         "El turno seleccionado no existe o no te pertenece en esta barbería.",
         404,
       );
+    }
+    const isGuestAppointment = appt.customerId === null;
+    if (isGuestAppointment) {
+      // Los turnos cargados sin DNI solo se pueden reclamar el mismo día.
+      const today = argentinaDayRange();
+      if (appt.startsAt < today.start || appt.startsAt >= today.end) {
+        throw new AppError(
+          "Solo podés reclamar turnos cargados sin DNI correspondientes al día de hoy.",
+          409,
+        );
+      }
     }
     if (appt.status === "COMPLETED" || appt.visit) {
       throw new AppError(
@@ -138,7 +141,9 @@ async function resolveContext(
     if (appt.serviceRequest) {
       throw new AppError(
         appt.serviceRequest.status === "PENDING"
-          ? "Ya tenés una solicitud de sello pendiente para este turno."
+          ? isGuestAppointment
+            ? "Este turno ya tiene una solicitud de sello pendiente."
+            : "Ya tenés una solicitud de sello pendiente para este turno."
           : "Este turno ya tiene una solicitud de sello asociada y no se puede volver a solicitar.",
         409,
       );
@@ -146,13 +151,14 @@ async function resolveContext(
 
     // Si la barbería ya registró un corte pago de este servicio hoy (por ejemplo
     // un corte manual), no se puede volver a acreditar la misma atención por QR.
+    const today = argentinaDayRange();
     const duplicateVisit = await tx.visit.findFirst({
       where: {
         tenantId: input.tenantId,
         customerId: customer.id,
         serviceId: appt.serviceId,
         isFree: false,
-        date: { gte: startOfToday(), lt: startOfTomorrow() },
+        date: { gte: today.start, lt: today.end },
       },
       select: { id: true },
     });
@@ -167,6 +173,9 @@ async function resolveContext(
       ? `${appt.barber.user.name} ${appt.barber.user.lastName}`.trim()
       : null;
     const price = toNumber(appt.price);
+    const guestName = isGuestAppointment
+      ? `${appt.guestName ?? ""} ${appt.guestLastName ?? ""}`.trim() || null
+      : null;
 
     return {
       receipt: {
@@ -177,6 +186,7 @@ async function resolveContext(
         customerName: customer.name,
         customerLastName: customer.lastName,
         dni: customer.dni,
+        guestName,
         serviceId: appt.serviceId,
         serviceName: appt.service.name,
         barberId: appt.barberId,
@@ -229,13 +239,14 @@ async function resolveContext(
     );
   }
 
+  const today = argentinaDayRange();
   const duplicateVisit = await tx.visit.findFirst({
     where: {
       tenantId: input.tenantId,
       customerId: customer.id,
       serviceId: service.id,
       isFree: false,
-      date: { gte: startOfToday(), lt: startOfTomorrow() },
+      date: { gte: today.start, lt: today.end },
     },
     select: { id: true },
   });
@@ -261,6 +272,7 @@ async function resolveContext(
       customerName: customer.name,
       customerLastName: customer.lastName,
       dni: customer.dni,
+      guestName: null,
       serviceId: service.id,
       serviceName: service.name,
       barberId: barber.id,

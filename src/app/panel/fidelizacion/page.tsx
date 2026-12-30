@@ -105,10 +105,15 @@ export default async function FidelityPage() {
       r.type === "WITH_APPOINTMENT" && appt
         ? appt.startsAt.toISOString()
         : (r.serviceDate ?? r.createdAt).toISOString();
+    const guestName =
+      appt && appt.customerId === null
+        ? `${appt.guestName ?? ""} ${appt.guestLastName ?? ""}`.trim() || null
+        : null;
     return {
       id: r.id,
       customerName: `${r.customer.name} ${r.customer.lastName}`,
       dni: r.customer.dni,
+      guestName,
       serviceName,
       price,
       barberName: barberUser

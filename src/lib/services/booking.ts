@@ -6,7 +6,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
-import { toDateKey } from "@/lib/utils";
+import { argentinaDayRange, toDateKey } from "@/lib/utils";
 import { logAudit } from "./audit";
 
 const MIN_DURATION = 5;
@@ -225,8 +225,7 @@ export async function createAppointment(input: {
   assertValidDuration(durationMin);
 
   // No se pueden agendar turnos en días que ya pasaron (hoy sí se permite).
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  const { start: startOfToday } = argentinaDayRange();
   if (input.startsAt < startOfToday) {
     throw new AppError("No se pueden agendar turnos en fechas pasadas.", 400);
   }
@@ -348,8 +347,7 @@ export async function rescheduleAppointment(input: {
 
   // Se puede editar un turno pasado sin moverlo de fecha/hora, pero no reubicarlo
   // en una fecha u hora que ya pasó.
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  const { start: startOfToday } = argentinaDayRange();
   if (
     startsAt.getTime() !== appt.startsAt.getTime() &&
     startsAt < startOfToday

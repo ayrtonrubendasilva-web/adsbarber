@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/errors";
 import { hasModule } from "@/lib/modules";
 import { logAudit } from "./audit";
+import { argentinaDayRange } from "@/lib/utils";
 
 function isUniqueError(e: unknown): boolean {
   return (
@@ -14,18 +15,6 @@ function isConflictError(e: unknown): boolean {
   return (
     e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034"
   );
-}
-
-function startOfToday(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-function startOfTomorrow(): Date {
-  const d = startOfToday();
-  d.setDate(d.getDate() + 1);
-  return d;
 }
 
 async function isLoyaltyEnabled(
@@ -425,17 +414,27 @@ export async function confirmServiceRequest(input: {
           req.priceSnapshot ?? req.service.price;
         let barberId: string | null = req.barberId ?? input.barberId ?? null;
         let appointmentId: string | null = null;
+        let isGuestAppointment = false;
+        let linkedGuestName: string | null = null;
 
         if (req.type === "WITH_APPOINTMENT" || req.appointmentId) {
           const appt = req.appointment;
           if (!appt || appt.tenantId !== input.tenantId) {
             throw new AppError("El turno vinculado ya no existe.", 409);
           }
-          if (appt.customerId !== req.customerId) {
+          // Turno ya vinculado al cliente, o turno cargado sin DNI (invitado)
+          // que el cliente reclamó y ahora el barbero confirma.
+          if (appt.customerId !== null && appt.customerId !== req.customerId) {
             throw new AppError(
               "El turno vinculado no pertenece al cliente de la solicitud.",
               409,
             );
+          }
+          isGuestAppointment = appt.customerId === null;
+          if (isGuestAppointment) {
+            linkedGuestName =
+              `${appt.guestName ?? ""} ${appt.guestLastName ?? ""}`.trim() ||
+              null;
           }
           if (appt.status === "COMPLETED") {
             throw new AppError(
@@ -478,13 +477,14 @@ export async function confirmServiceRequest(input: {
 
         // Evita acreditar dos veces la misma atención si ya existe un corte pago
         // de ese servicio para el cliente en el día (ej. corte manual + QR).
+        const today = argentinaDayRange();
         const duplicateVisit = await tx.visit.findFirst({
           where: {
             tenantId: input.tenantId,
             customerId,
             serviceId,
             isFree: false,
-            date: { gte: startOfToday(), lt: startOfTomorrow() },
+            date: { gte: today.start, lt: today.end },
           },
           select: { id: true },
         });
@@ -496,17 +496,30 @@ export async function confirmServiceRequest(input: {
         }
 
         if (appointmentId) {
+          // Si el turno se cargó sin DNI, se vincula recién acá al cliente que
+          // lo reclamó; el filtro customerId: null evita que dos clientes lo
+          // tomen en simultáneo.
           const completed = await tx.appointment.updateMany({
             where: {
               id: appointmentId,
               tenantId: input.tenantId,
               status: "PENDING",
+              ...(isGuestAppointment ? { customerId: null } : {}),
             },
-            data: { status: "COMPLETED" },
+            data: isGuestAppointment
+              ? {
+                  status: "COMPLETED",
+                  customerId,
+                  guestName: null,
+                  guestLastName: null,
+                }
+              : { status: "COMPLETED" },
           });
           if (completed.count !== 1) {
             throw new AppError(
-              "El turno ya no está pendiente y no puede acreditarse.",
+              isGuestAppointment
+                ? "El turno ya fue vinculado a otro cliente o no está pendiente."
+                : "El turno ya no está pendiente y no puede acreditarse.",
               409,
             );
           }
@@ -560,6 +573,8 @@ export async function confirmServiceRequest(input: {
           type: req.type,
           serviceName,
           requestId: req.id,
+          isGuestAppointment,
+          linkedGuestName,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -590,6 +605,7 @@ export async function rejectServiceRequest(input: {
       async (tx) => {
         const req = await tx.serviceRequest.findFirst({
           where: { id: input.requestId, tenantId: input.tenantId },
+          include: { appointment: { select: { customerId: true } } },
         });
         if (!req) throw new AppError("Solicitud no encontrada.", 404);
         if (
@@ -602,6 +618,13 @@ export async function rejectServiceRequest(input: {
             403,
           );
         }
+        // Si el turno era invitado (sin DNI), al rechazar la solicitud se libera
+        // el turno para que el cliente correcto pueda reclamarlo. Los snapshots
+        // de la solicitud se conservan en el historial.
+        const unlinkedGuestAppointment =
+          req.appointmentId !== null &&
+          req.appointment !== null &&
+          req.appointment.customerId === null;
         const res = await tx.serviceRequest.updateMany({
           where: {
             id: req.id,
@@ -614,6 +637,7 @@ export async function rejectServiceRequest(input: {
             resolvedAt: new Date(),
             resolvedByUserId: input.userId,
             dedupeKey: null,
+            ...(unlinkedGuestAppointment ? { appointmentId: null } : {}),
           },
         });
         if (res.count !== 1) {
@@ -624,6 +648,7 @@ export async function rejectServiceRequest(input: {
           appointmentId: req.appointmentId,
           type: req.type,
           rejectionReason: reason,
+          unlinkedGuestAppointment,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

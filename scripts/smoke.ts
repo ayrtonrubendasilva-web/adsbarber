@@ -22,6 +22,7 @@ import {
   isBarberFree,
 } from "../src/lib/services/availability";
 import { ensureTenantSettings } from "../src/lib/services/settings";
+import { argentinaDayRange } from "../src/lib/utils";
 
 const prisma = new PrismaClient();
 
@@ -939,6 +940,250 @@ async function main() {
       );
     } else {
       check("QR (8) dos confirmaciones concurrentes: solo 1 acredita sello", false);
+    }
+  }
+
+  // (9) Turno cargado sin DNI (hoy) reclamado por el cliente → se vincula al confirmar
+  const todayRange = argentinaDayRange();
+  const todayNoon = new Date(todayRange.start.getTime() + 12 * 3600000);
+  async function makeGuestQrAppt(
+    serviceId: string,
+    price = 4000,
+    startsAt: Date = todayNoon,
+    name = "Invitado",
+    lastName = "Sin DNI",
+  ) {
+    return prisma.appointment.create({
+      data: {
+        tenantId: tenant.id,
+        customerId: null,
+        guestName: name,
+        guestLastName: lastName,
+        serviceId,
+        barberId: barber.id,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 30 * 60000),
+        price,
+        durationMin: 30,
+        status: "PENDING",
+        source: "MANUAL",
+      },
+    });
+  }
+  async function makeQrServiceFor(slugTenant: string, label: string, price = 4000) {
+    return prisma.service.create({
+      data: { tenantId: slugTenant, name: label, price, durationMin: 30 },
+    });
+  }
+  {
+    const c = await makeQrCustomer("Invitado");
+    const s = await makeQrService("QR Invitado", 4300);
+    const appt = await makeGuestQrAppt(s.id, 4300, todayNoon, "Invitado", "Sin DNI");
+    const receipt = await getStampReceipt({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    check(
+      "QR (9) turno sin DNI de hoy muestra a nombre de quién se cargó",
+      receipt.guestName === "Invitado Sin DNI" &&
+        receipt.price === 4300 &&
+        receipt.appointmentId === appt.id,
+      receipt,
+    );
+    const created = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: c.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    const before = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    check(
+      "QR (9) reclamar turno sin DNI no lo vincula hasta que el barbero confirma",
+      before?.customerId === null && before?.status === "PENDING",
+      before,
+    );
+    const confirmed = await confirmServiceRequest({
+      tenantId: tenant.id,
+      requestId: created.requestId,
+      userId: admin.id,
+    });
+    const after = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    const card = await cardOf(c.id);
+    const visit = await prisma.visit.findUnique({ where: { id: confirmed.visit.id } });
+    check(
+      "QR (9) confirmar vincula el turno al cliente, limpia el nombre invitado y acredita 1 sello",
+      after?.customerId === c.id &&
+        after?.guestName === null &&
+        after?.guestLastName === null &&
+        after?.status === "COMPLETED" &&
+        card?.totalStamps === 1 &&
+        visit?.appointmentId === appt.id &&
+        confirmed.isGuestAppointment === true &&
+        confirmed.linkedGuestName === "Invitado Sin DNI",
+      { after, card, confirmed },
+    );
+  }
+
+  // (10) Turnos sin DNI de ayer o de mañana no se pueden reclamar
+  {
+    const c = await makeQrCustomer("FueraDeDia");
+    const s = await makeQrService("QR OtroDia");
+    const yesterday = new Date(todayRange.start.getTime() - 60 * 60000);
+    const tomorrow = new Date(todayRange.start.getTime() + 25 * 3600000);
+    const apptYesterday = await makeGuestQrAppt(s.id, 4000, yesterday);
+    const apptTomorrow = await makeGuestQrAppt(s.id, 4000, tomorrow);
+    const failYesterday = await expectFail(() =>
+      getStampReceipt({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: apptYesterday.id,
+      }),
+    );
+    const failTomorrow = await expectFail(() =>
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: apptTomorrow.id,
+      }),
+    );
+    check(
+      "QR (10) turno sin DNI de ayer o de mañana bloquea comprobante y solicitud",
+      failYesterday && failTomorrow,
+    );
+  }
+
+  // (11) Rechazo de turno invitado libera el turno para que el cliente correcto lo reclame
+  {
+    const wrong = await makeQrCustomer("Equivocado");
+    const right = await makeQrCustomer("Correcto");
+    const s = await makeQrService("QR Liberado");
+    const appt = await makeGuestQrAppt(s.id, 4000, todayNoon, "Correcto", "QR");
+    const first = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: wrong.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    await rejectServiceRequest({
+      tenantId: tenant.id,
+      requestId: first.requestId,
+      userId: admin.id,
+      reason: "El turno no es de este cliente",
+    });
+    const reqRow = await prisma.serviceRequest.findUnique({
+      where: { id: first.requestId },
+    });
+    const apptAfterReject = await prisma.appointment.findUnique({
+      where: { id: appt.id },
+    });
+    check(
+      "QR (11) rechazar solicitud de turno invitado la desvincula y libera el turno",
+      reqRow?.status === "REJECTED" &&
+        reqRow?.appointmentId === null &&
+        apptAfterReject?.status === "PENDING" &&
+        apptAfterReject?.customerId === null &&
+        apptAfterReject?.guestName === "Correcto",
+      { reqRow, apptAfterReject },
+    );
+    const second = await createStampRequest({
+      tenantId: tenant.id,
+      customerId: right.id,
+      type: "WITH_APPOINTMENT",
+      appointmentId: appt.id,
+    });
+    const confirmed = await confirmServiceRequest({
+      tenantId: tenant.id,
+      requestId: second.requestId,
+      userId: admin.id,
+    });
+    const apptFinal = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    const wrongCard = await cardOf(wrong.id);
+    const rightCard = await cardOf(right.id);
+    check(
+      "QR (11) el cliente correcto reclama y confirma el turno liberado",
+      apptFinal?.customerId === right.id &&
+        apptFinal?.status === "COMPLETED" &&
+        confirmed.visit.customerId === right.id &&
+        rightCard?.totalStamps === 1 &&
+        (wrongCard?.totalStamps ?? 0) === 0,
+      { apptFinal, wrongCard, rightCard },
+    );
+  }
+
+  // (12) Dos clientes reclaman el mismo turno invitado a la vez → solo uno gana
+  {
+    const c1 = await makeQrCustomer("CarreraUno");
+    const c2 = await makeQrCustomer("CarreraDos");
+    const s = await makeQrService("QR CarreraInvitado");
+    const appt = await makeGuestQrAppt(s.id, 4000, todayNoon, "Titular", "Invitado");
+    const results = await Promise.allSettled([
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c1.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+      createStampRequest({
+        tenantId: tenant.id,
+        customerId: c2.id,
+        type: "WITH_APPOINTMENT",
+        appointmentId: appt.id,
+      }),
+    ]);
+    const okCount = results.filter((r) => r.status === "fulfilled").length;
+    const reqCount = await prisma.serviceRequest.count({
+      where: { tenantId: tenant.id, appointmentId: appt.id },
+    });
+    check(
+      "QR (12) dos clientes reclaman el mismo turno invitado: solo 1 solicitud gana",
+      okCount === 1 && reqCount === 1,
+      { okCount, reqCount },
+    );
+  }
+
+  // (13) Aislamiento por tenant: un turno invitado de otra barbería no se puede reclamar
+  {
+    const otherSlug = `smoke-other-${Date.now()}`;
+    const otherTenant = await prisma.tenant.create({
+      data: { name: "Otra Barbería", slug: otherSlug, modality: Modality.INDIVIDUAL },
+    });
+    try {
+      const otherService = await makeQrServiceFor(otherTenant.id, "Servicio Otra");
+      const otherAppt = await prisma.appointment.create({
+        data: {
+          tenantId: otherTenant.id,
+          customerId: null,
+          guestName: "Ajeno",
+          guestLastName: "OtroTenant",
+          serviceId: otherService.id,
+          barberId: barber.id,
+          startsAt: todayNoon,
+          endsAt: new Date(todayNoon.getTime() + 30 * 60000),
+          price: 4000,
+          durationMin: 30,
+          status: "PENDING",
+          source: "MANUAL",
+        },
+      });
+      const c = await makeQrCustomer("MismoTenant");
+      const blocked = await expectFail(() =>
+        getStampReceipt({
+          tenantId: tenant.id,
+          customerId: c.id,
+          type: "WITH_APPOINTMENT",
+          appointmentId: otherAppt.id,
+        }),
+      );
+      check(
+        "QR (13) turno invitado de otra barbería no se puede reclamar",
+        blocked,
+      );
+    } finally {
+      await prisma.tenant.delete({ where: { id: otherTenant.id } });
     }
   }
 

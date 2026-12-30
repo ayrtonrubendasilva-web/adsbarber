@@ -8,6 +8,8 @@ export type StampReceiptView = {
   customerName: string;
   customerLastName: string;
   dni: string;
+  /** Nombre con el que se cargó un turno sin DNI (solo si aplica). */
+  guestName?: string | null;
   serviceName: string;
   barberName: string | null;
   dateTime: string;
@@ -66,6 +68,11 @@ export function StampReceiptCard({
               <div className="text-xs text-muted-foreground">
                 DNI {receipt.dni}
               </div>
+              {receipt.guestName && (
+                <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
+                  Turno cargado sin DNI a nombre de: {receipt.guestName}
+                </div>
+              )}
             </div>
           </div>
         </div>
