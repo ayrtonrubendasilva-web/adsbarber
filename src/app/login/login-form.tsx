@@ -24,6 +24,7 @@ export function LoginForm() {
           autoComplete="email"
           placeholder="tucorreo@barberia.com"
           defaultValue={state?.email}
+          className="h-11 text-base"
           required
         />
       </div>
@@ -36,6 +37,7 @@ export function LoginForm() {
           type="password"
           autoComplete="current-password"
           placeholder="••••••••"
+          className="h-11 text-base"
           required
         />
       </div>
@@ -47,7 +49,7 @@ export function LoginForm() {
         </div>
       )}
 
-      <Button type="submit" className="w-full" size="lg" disabled={pending}>
+      <Button type="submit" className="h-11 w-full text-base" size="lg" disabled={pending}>
         {pending ? (
           <>
             <Spinner /> Ingresando…

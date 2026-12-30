@@ -143,9 +143,9 @@ export function RequestsSection({
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <div className="flex items-start gap-2">
           <User className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          <div>
+          <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Cliente</div>
-            <div className="font-medium">{r.customerName}</div>
+            <div className="break-words font-medium">{r.customerName}</div>
             <div className="text-xs text-muted-foreground">DNI {r.dni}</div>
             {r.guestName && (
               <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
@@ -209,8 +209,8 @@ export function RequestsSection({
     <>
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2">
-            Solicitudes de acreditación de sellos
+          <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-base sm:text-lg">
+            <span className="min-w-0 break-words">Solicitudes de acreditación de sellos</span>
             {pending.length > 0 && (
               <Badge variant="warning">{pending.length} pendiente{pending.length === 1 ? "" : "s"}</Badge>
             )}
@@ -246,7 +246,7 @@ export function RequestsSection({
 
                   {rowDetail(r)}
 
-                  <div className="mt-4 flex flex-wrap gap-2">
+                  <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
                     <Button
                       size="sm"
                       className="w-full sm:w-auto"
@@ -257,6 +257,7 @@ export function RequestsSection({
                     <Button
                       size="sm"
                       variant="outline"
+                      className="w-full sm:w-auto"
                       onClick={() => setReceiptRow(r)}
                     >
                       <Eye className="h-4 w-4" /> Ver comprobante
@@ -264,7 +265,7 @@ export function RequestsSection({
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-destructive hover:text-destructive"
+                      className="w-full text-destructive hover:text-destructive sm:w-auto"
                       onClick={() => {
                         setReason("");
                         setRejectRow(r);
@@ -292,7 +293,7 @@ export function RequestsSection({
               {resolved.map((r) => (
                 <div
                   key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  className="flex flex-col gap-2 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -327,6 +328,7 @@ export function RequestsSection({
                   <Button
                     size="sm"
                     variant="ghost"
+                    className="w-full sm:w-auto"
                     onClick={() => setReceiptRow(r)}
                   >
                     <Eye className="h-4 w-4" /> Ver comprobante

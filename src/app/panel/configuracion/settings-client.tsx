@@ -102,7 +102,7 @@ export function SettingsClient({
 
   return (
     <Tabs defaultValue="identity">
-      <TabsList className="mb-4 flex-wrap">
+      <TabsList className="mb-4 flex h-auto w-full flex-wrap justify-start gap-1 sm:w-auto sm:justify-center">
         <TabsTrigger value="identity">Identidad</TabsTrigger>
         <TabsTrigger value="appearance">Apariencia</TabsTrigger>
         <TabsTrigger value="agenda">Agenda</TabsTrigger>
@@ -202,8 +202,8 @@ function IdentitySection({ tenant, onDone }: { tenant: TenantData; onDone: () =>
         <CardTitle>Identidad del negocio</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center gap-4">
-          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border bg-muted">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted">
             {tenant.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={tenant.logoUrl} alt="Logo" className="h-full w-full object-cover" />
@@ -612,47 +612,60 @@ function DayRow({
   const [breakEnd, setBreakEnd] = useState(row.breakEndMinutes != null ? minutesToTime(row.breakEndMinutes) : "");
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border p-3">
-      <span className="w-20 text-sm font-medium">{name}</span>
-      <Input
-        type="time"
-        aria-label={`Apertura ${name}`}
-        value={open}
-        onChange={(e) => setOpen(e.target.value)}
-        className="w-28"
-      />
-      <span className="text-muted-foreground">a</span>
-      <Input
-        type="time"
-        aria-label={`Cierre ${name}`}
-        value={close}
-        onChange={(e) => setClose(e.target.value)}
-        className="w-28"
-      />
-      <span className="text-xs text-muted-foreground">Descanso</span>
-      <Input
-        type="time"
-        aria-label={`Inicio del descanso ${name}`}
-        value={breakStart}
-        onChange={(e) => setBreakStart(e.target.value)}
-        className="w-28"
-      />
-      <Input
-        type="time"
-        aria-label={`Fin del descanso ${name}`}
-        value={breakEnd}
-        onChange={(e) => setBreakEnd(e.target.value)}
-        className="w-28"
-      />
-      <div className="ml-auto flex gap-2">
+    <div className="rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold">{name}</span>
         <Button
           size="sm"
           variant="outline"
           onClick={() => onSave({ open, close, breakStart, breakEnd })}
           disabled={disabled}
+          className="min-w-[88px]"
         >
           {busy ? <Spinner /> : "Guardar"}
         </Button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div className="space-y-1">
+          <span className="block text-xs text-muted-foreground">Apertura</span>
+          <Input
+            type="time"
+            aria-label={`Apertura ${name}`}
+            value={open}
+            onChange={(e) => setOpen(e.target.value)}
+            className="w-full"
+          />
+        </div>
+        <div className="space-y-1">
+          <span className="block text-xs text-muted-foreground">Cierre</span>
+          <Input
+            type="time"
+            aria-label={`Cierre ${name}`}
+            value={close}
+            onChange={(e) => setClose(e.target.value)}
+            className="w-full"
+          />
+        </div>
+        <div className="space-y-1">
+          <span className="block text-xs text-muted-foreground">Inicio descanso</span>
+          <Input
+            type="time"
+            aria-label={`Inicio del descanso ${name}`}
+            value={breakStart}
+            onChange={(e) => setBreakStart(e.target.value)}
+            className="w-full"
+          />
+        </div>
+        <div className="space-y-1">
+          <span className="block text-xs text-muted-foreground">Fin descanso</span>
+          <Input
+            type="time"
+            aria-label={`Fin del descanso ${name}`}
+            value={breakEnd}
+            onChange={(e) => setBreakEnd(e.target.value)}
+            className="w-full"
+          />
+        </div>
       </div>
     </div>
   );
@@ -750,8 +763,8 @@ function BlocksSection({
             <Label>Motivo</Label>
             <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Opcional" />
           </div>
-          <div className="flex items-end">
-            <Button onClick={create} disabled={busy}>
+          <div className="flex items-end sm:col-span-2 lg:col-span-1">
+            <Button onClick={create} disabled={busy} className="w-full sm:w-auto">
               {busy ? <Spinner /> : <Plus className="h-4 w-4" />} Agregar
             </Button>
           </div>
@@ -762,8 +775,8 @@ function BlocksSection({
         ) : (
           <div className="divide-y rounded-lg border">
             {blocks.map((b) => (
-              <div key={b.id} className="flex items-center justify-between px-3 py-2 text-sm">
-                <div className="flex items-center gap-2">
+              <div key={b.id} className="flex items-start justify-between gap-2 px-3 py-2.5 text-sm sm:items-center">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{b.date}</span>
                   <Badge variant={b.type === "BLOCK" ? "warning" : "muted"}>
                     {b.type === "BLOCK" ? "Bloqueo" : b.type === "DAY_OFF" ? "Feriado" : "Vacaciones"}
@@ -773,11 +786,12 @@ function BlocksSection({
                       {minutesToTime(b.startMinutes)}–{minutesToTime(b.endMinutes)}
                     </span>
                   )}
-                  {b.reason && <span className="text-muted-foreground">· {b.reason}</span>}
+                  {b.reason && <span className="break-words text-muted-foreground">· {b.reason}</span>}
                 </div>
                 <Button
                   size="sm"
                   variant="ghost"
+                  className="shrink-0"
                   onClick={async () => {
                     const r = await deleteScheduleBlock(b.id);
                     if (r.ok) {

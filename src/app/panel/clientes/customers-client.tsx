@@ -106,7 +106,7 @@ export function CustomersClient({
             className="pl-8"
           />
         </div>
-        <Button onClick={openCreate}>
+        <Button onClick={openCreate} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" /> Nuevo cliente
         </Button>
       </div>
@@ -123,7 +123,7 @@ export function CustomersClient({
         />
       ) : (
         <div className="rounded-xl border bg-card">
-          <Table>
+          <Table className="min-w-[760px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Cliente</TableHead>

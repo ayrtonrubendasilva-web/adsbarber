@@ -85,7 +85,7 @@ export default async function SuperadminDashboard() {
         icon={Building2}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Barberías" value={tenantsTotal} icon={Building2} accent />
         <StatCard label="Activas" value={tenantsActive} icon={Store} hint={`${tenantsSuspended} suspendidas`} />
         <StatCard label="Clientes" value={customers} icon={Users} />
@@ -116,7 +116,7 @@ export default async function SuperadminDashboard() {
       </div>
 
       <Card className="mt-6">
-        <CardHeader className="flex-row items-center justify-between">
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle>Nuevas barberías</CardTitle>
           <Link href="/superadmin/barberias" className="text-sm text-primary hover:underline">
             Ver todas
@@ -133,17 +133,17 @@ export default async function SuperadminDashboard() {
                 <Link
                   key={t.id}
                   href={`/superadmin/barberias/${t.id}`}
-                  className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-muted/40"
+                  className="flex flex-col gap-2 py-3 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
                   <div className="min-w-0">
                     <div className="truncate font-medium">{t.name}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="truncate text-xs text-muted-foreground">
                       {t.adminUser
                         ? `${t.adminUser.name} ${t.adminUser.lastName}`
                         : "Sin admin"}
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:gap-2">
                     <Badge variant="outline">{MODALITY_LABELS[t.modality]}</Badge>
                     <Badge
                       variant={t.status === "ACTIVE" ? "success" : "destructive"}

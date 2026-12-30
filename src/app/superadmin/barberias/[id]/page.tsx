@@ -40,7 +40,7 @@ export default async function BarbershopDetailPage({
         description={`/b/${tenant.slug}`}
         icon={Building2}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Badge
               variant={tenant.status === "ACTIVE" ? "success" : "destructive"}
             >
@@ -51,7 +51,7 @@ export default async function BarbershopDetailPage({
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Clientes" value={customers} icon={Users} />
         <StatCard label="Barberos" value={tenant.barbers.length} icon={UserCog} />
         <StatCard label="Turnos" value={appointments} icon={CalendarDays} />
@@ -90,10 +90,10 @@ export default async function BarbershopDetailPage({
             <CardContent>
               {tenant.adminUser ? (
                 <div className="space-y-1 text-sm">
-                  <div className="font-medium">
+                  <div className="break-words font-medium">
                     {tenant.adminUser.name} {tenant.adminUser.lastName}
                   </div>
-                  <div className="text-muted-foreground">
+                  <div className="break-all text-muted-foreground">
                     {tenant.adminUser.email}
                   </div>
                   {tenant.adminUser.phone && (

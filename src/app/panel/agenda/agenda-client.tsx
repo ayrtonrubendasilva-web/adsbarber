@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -136,6 +137,7 @@ export function AgendaClient({ data }: { data: AgendaData }) {
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Appt | null>(null);
   const [busy, setBusy] = useState(false);
   const [calendarVersion, setCalendarVersion] = useState(0);
 
@@ -210,71 +212,73 @@ export function AgendaClient({ data }: { data: AgendaData }) {
     <div className="animate-fade-in">
       {/* Header */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">Agenda</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Agenda</h1>
           <span className="text-sm text-muted-foreground capitalize">{viewTitle}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => shiftDate(-1)}>
+        <div className="flex items-center gap-2 sm:justify-end">
+          <Button variant="outline" size="sm" onClick={() => shiftDate(-1)} aria-label="Día anterior">
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <Button variant="outline" size="sm" onClick={() => navigate(data.view, toDateKey(new Date()))}>
             Hoy
           </Button>
-          <Button variant="outline" size="sm" onClick={() => shiftDate(1)}>
+          <Button variant="outline" size="sm" onClick={() => shiftDate(1)} aria-label="Día siguiente">
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
       </div>
 
       {/* Controles */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border p-1">
-          {(["day", "week", "month"] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => navigate(v, data.date)}
-              className={cn(
-                "rounded-md px-3 py-1 text-sm font-medium capitalize transition-colors",
-                data.view === v
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-accent",
-              )}
-            >
-              {v === "day" ? "Día" : v === "week" ? "Semana" : "Mes"}
-            </button>
-          ))}
-        </div>
+      <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border p-1">
+            {(["day", "week", "month"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => navigate(v, data.date)}
+                className={cn(
+                  "rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-colors sm:py-1",
+                  data.view === v
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-accent",
+                )}
+              >
+                {v === "day" ? "Día" : v === "week" ? "Semana" : "Mes"}
+              </button>
+            ))}
+          </div>
 
-        {data.isAdmin && (
+          {data.isAdmin && (
+            <select
+              value={barberFilter}
+              onChange={(e) => setBarberFilter(e.target.value)}
+              className="h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm sm:h-9 sm:flex-none"
+            >
+              <option value="all">Todos los barberos</option>
+              {data.barbers.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
-            value={barberFilter}
-            onChange={(e) => setBarberFilter(e.target.value)}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-3 text-sm sm:h-9 sm:flex-none"
           >
-            <option value="all">Todos los barberos</option>
-            {data.barbers.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
+            <option value="all">Todos los estados</option>
+            {STATUS_ORDER.map((s) => (
+              <option key={s} value={s}>
+                {APPOINTMENT_STATUS[s]}
               </option>
             ))}
           </select>
-        )}
+        </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-        >
-          <option value="all">Todos los estados</option>
-          {STATUS_ORDER.map((s) => (
-            <option key={s} value={s}>
-              {APPOINTMENT_STATUS[s]}
-            </option>
-          ))}
-        </select>
-
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
           <Button variant="outline" onClick={() => setWalkInOpen(true)}>
             <Footprints className="h-4 w-4" /> Corte sin turno
           </Button>
@@ -380,13 +384,8 @@ export function AgendaClient({ data }: { data: AgendaData }) {
                     variant="destructive"
                     disabled={busy}
                     onClick={() => {
-                      if (
-                        !window.confirm(
-                          "¿Borrar este turno? Esta acción no se puede deshacer.",
-                        )
-                      )
-                        return;
-                      act(() => deleteAppointmentAction({ id: selected.id }));
+                      setDeleteTarget(selected);
+                      setSelected(null);
                     }}
                   >
                     <Trash2 className="h-4 w-4" /> Borrar
@@ -406,6 +405,24 @@ export function AgendaClient({ data }: { data: AgendaData }) {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && !busy && setDeleteTarget(null)}
+        title="Borrar turno"
+        description={
+          deleteTarget
+            ? `¿Borrar el turno de ${deleteTarget.customerName} (${formatTime24(deleteTarget.startsAt)} – ${formatTime24(deleteTarget.endsAt)})? Esta acción no se puede deshacer.`
+            : ""
+        }
+        confirmLabel="Borrar turno"
+        busy={busy}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await act(() => deleteAppointmentAction({ id: deleteTarget.id }));
+          setDeleteTarget(null);
+        }}
+      />
 
       <BookDialog
         open={createOpen}
@@ -691,13 +708,13 @@ function WeekView({
   });
 
   return (
-    <div className="grid gap-3 md:grid-cols-7">
+    <div className="grid gap-2 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4 xl:grid-cols-7">
       {days.map((d) => {
         const key = toDateKey(d);
         const list = appointments.filter((a) => a.startsAt.slice(0, 10) === key);
         const today = key === toDateKey(new Date());
         return (
-          <div key={key} className="min-h-[120px] rounded-lg border bg-card p-2">
+          <div key={key} className="min-h-0 rounded-lg border bg-card p-2 sm:min-h-[120px]">
             <div className={cn("mb-2 flex items-center justify-between text-sm", today && "text-brand")}>
               <span className="font-semibold">{DAY_NAMES[d.getDay()]}</span>
               <span className="text-muted-foreground">{d.getDate()}</span>
@@ -743,50 +760,52 @@ function MonthView({
   while (cells.length % 7 !== 0) cells.push(null);
 
   return (
-    <div className="rounded-xl border bg-card">
-      <div className="grid grid-cols-7 border-b">
-        {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((n) => (
-          <div key={n} className="p-2 text-center text-xs font-medium uppercase text-muted-foreground">
-            {n}
-          </div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7">
-        {cells.map((d, i) => {
-          if (!d) return <div key={i} className="min-h-[90px] border-b border-r" />;
-          const key = toDateKey(d);
-          const list = appointments.filter((a) => a.startsAt.slice(0, 10) === key);
-          const today = key === toDateKey(new Date());
-          return (
-            <button
-              key={i}
-              onClick={() => onNavigate(key)}
-              className="min-h-[90px] border-b border-r p-1.5 text-left transition-colors hover:bg-accent"
-            >
-              <div
-                className={cn(
-                  "mb-1 flex h-6 w-6 items-center justify-center rounded-full text-sm",
-                  today ? "bg-brand font-bold text-brand-foreground" : "",
-                )}
+    <div className="-mx-1 overflow-x-auto px-1 pb-1">
+      <div className="min-w-[620px] overflow-hidden rounded-xl border bg-card">
+        <div className="grid grid-cols-7 border-b">
+          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((n) => (
+            <div key={n} className="p-1.5 text-center text-xs font-medium uppercase text-muted-foreground sm:p-2">
+              {n}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {cells.map((d, i) => {
+            if (!d) return <div key={i} className="min-h-[84px] border-b border-r" />;
+            const key = toDateKey(d);
+            const list = appointments.filter((a) => a.startsAt.slice(0, 10) === key);
+            const today = key === toDateKey(new Date());
+            return (
+              <button
+                key={i}
+                onClick={() => onNavigate(key)}
+                className="min-h-[84px] border-b border-r p-1.5 text-left transition-colors hover:bg-accent"
               >
-                {d.getDate()}
-              </div>
-              <div className="space-y-0.5">
-                {list.slice(0, 2).map((a) => (
-                  <div
-                    key={a.id}
-                    className="truncate rounded bg-muted px-1 py-0.5 text-[10px]"
-                  >
-                    {formatTime24(a.startsAt)} {a.customerName.split(" ")[0]} · {a.durationMin}m
-                  </div>
-                ))}
-                {list.length > 2 && (
-                  <div className="text-[10px] text-muted-foreground">+{list.length - 2}</div>
-                )}
-              </div>
-            </button>
-          );
-        })}
+                <div
+                  className={cn(
+                    "mb-1 flex h-6 w-6 items-center justify-center rounded-full text-sm",
+                    today ? "bg-brand font-bold text-brand-foreground" : "",
+                  )}
+                >
+                  {d.getDate()}
+                </div>
+                <div className="space-y-0.5">
+                  {list.slice(0, 2).map((a) => (
+                    <div
+                      key={a.id}
+                      className="truncate rounded bg-muted px-1 py-0.5 text-[10px]"
+                    >
+                      {formatTime24(a.startsAt)} {a.customerName.split(" ")[0]} · {a.durationMin}m
+                    </div>
+                  ))}
+                  {list.length > 2 && (
+                    <div className="text-[10px] text-muted-foreground">+{list.length - 2}</div>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -950,7 +969,7 @@ function DurationField({
           onChange={(e) =>
             onChange(e.target.value === "" ? 0 : Number(e.target.value))
           }
-          className="h-9 w-20"
+          className="w-20"
         />
         <div className="flex flex-wrap gap-1">
           {DURATION_PRESETS.map((d) => (
@@ -959,7 +978,7 @@ function DurationField({
               type="button"
               onClick={() => onChange(d)}
               className={cn(
-                "rounded-md border px-2 py-1 text-xs transition-colors",
+                "min-h-9 rounded-md border px-2.5 py-1 text-xs transition-colors sm:min-h-0 sm:px-2",
                 value === d
                   ? "border-brand bg-brand/15 text-brand"
                   : "text-muted-foreground hover:bg-accent",
@@ -1024,7 +1043,7 @@ function SlotGrid({
                 aria-pressed={active}
                 onClick={() => onChange(key)}
                 className={cn(
-                  "rounded-lg border px-2 py-1.5 text-left transition-colors",
+                  "min-h-10 rounded-lg border px-2 py-2 text-left transition-colors sm:min-h-0 sm:py-1.5",
                   active
                     ? "border-brand bg-brand/15 text-brand"
                     : "bg-card hover:border-brand/50 hover:bg-accent",
@@ -1083,7 +1102,7 @@ function MiniCalendar({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 w-8 p-0"
+          className="h-10 w-10 p-0 sm:h-8 sm:w-8"
           onClick={() => shiftMonth(-1)}
           aria-label="Mes anterior"
         >
@@ -1098,7 +1117,7 @@ function MiniCalendar({
               onMonthChange(new Date(now.getFullYear(), now.getMonth(), 1));
               onSelect(toDateKey(now));
             }}
-            className="rounded-md border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="rounded-md border px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             Hoy
           </button>
@@ -1107,7 +1126,7 @@ function MiniCalendar({
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 w-8 p-0"
+          className="h-10 w-10 p-0 sm:h-8 sm:w-8"
           onClick={() => shiftMonth(1)}
           aria-label="Mes siguiente"
         >
@@ -1149,7 +1168,7 @@ function MiniCalendar({
                   if (!isPast) onSelect(key);
                 }}
                 className={cn(
-                  "flex h-9 w-9 items-center justify-center rounded-full text-sm transition-colors",
+                  "flex h-10 w-10 items-center justify-center rounded-full text-sm transition-colors sm:h-9 sm:w-9",
                   isPast
                     ? "cursor-not-allowed text-muted-foreground/35"
                     : isSelected
@@ -1213,8 +1232,8 @@ function SlotRows({
     tone: "am" | "pm",
     list: FreeSlotDto[],
   ) => (
-    <div className="flex items-start gap-2 rounded-lg border bg-card/60 p-2.5">
-      <div className="flex w-20 shrink-0 items-center gap-1 pt-1.5 text-xs font-semibold">
+    <div className="flex flex-col gap-1.5 rounded-lg border bg-card/60 p-2.5 sm:flex-row sm:items-start sm:gap-2">
+      <div className="flex shrink-0 items-center gap-1 text-xs font-semibold sm:w-20 sm:pt-1.5">
         <span className={tone === "am" ? "text-amber-500" : "text-indigo-400"}>
           {icon}
         </span>
@@ -1230,7 +1249,7 @@ function SlotRows({
               key={s.startsAt}
               type="button"
               onClick={() => onPick(s)}
-              className="rounded-lg border bg-card px-2.5 py-1.5 text-left transition-colors hover:border-brand/60 hover:bg-brand/10"
+              className="min-h-10 rounded-lg border bg-card px-2.5 py-2 text-left transition-colors hover:border-brand/60 hover:bg-brand/10 sm:py-1.5"
             >
               <span className="block text-sm font-semibold leading-tight">
                 {formatTime24(s.startsAt)}
@@ -1428,7 +1447,7 @@ function BookDialog({
       {step === "datetime" ? (
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Agendar turno</DialogTitle>
+            <DialogTitle className="pr-8">Agendar turno</DialogTitle>
             <DialogDescription>
               ¿Qué día querés agendar el turno? Elegí un día del calendario y después un
               horario disponible.
@@ -1438,7 +1457,7 @@ function BookDialog({
           <div className="space-y-4">
             <div className="flex flex-wrap items-end gap-3">
               {data.isAdmin && barbers.length > 1 && (
-                <div className="min-w-[200px] flex-1 space-y-2">
+                <div className="w-full space-y-2 sm:min-w-[200px] sm:flex-1">
                   <Label>Barbero</Label>
                   <Select value={barberId} onValueChange={setBarberId}>
                     <SelectTrigger>
@@ -1456,7 +1475,7 @@ function BookDialog({
               )}
               <div className="space-y-2">
                 <Label htmlFor="book-step">Calcular cada</Label>
-                <div className="flex h-9 items-center gap-1.5 rounded-md border border-input bg-card px-2.5">
+                <div className="flex h-10 items-center gap-1.5 rounded-md border border-input bg-card px-2.5 sm:h-9">
                   <input
                     id="book-step"
                     type="number"
@@ -1467,7 +1486,7 @@ function BookDialog({
                     onChange={(e) =>
                       setStepMin(e.target.value === "" ? 0 : Number(e.target.value))
                     }
-                    className="h-7 w-16 bg-transparent text-sm font-medium outline-none"
+                    className="h-7 w-16 bg-transparent text-base font-medium outline-none sm:text-sm"
                   />
                   <span className="text-xs text-muted-foreground">min</span>
                 </div>
@@ -1509,7 +1528,7 @@ function BookDialog({
                 />
 
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5">
-                  <Label htmlFor="book-custom-time" className="text-xs font-medium">
+                  <Label htmlFor="book-custom-time" className="w-full text-xs font-medium sm:w-auto">
                     Agendar a otra hora (fuera del horario de atención)
                   </Label>
                   <input
@@ -1517,7 +1536,7 @@ function BookDialog({
                     type="time"
                     value={customTime}
                     onChange={(e) => setCustomTime(e.target.value)}
-                    className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+                    className="h-10 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-base sm:h-9 sm:flex-none sm:text-sm"
                   />
                   <Button
                     type="button"
@@ -1573,7 +1592,7 @@ function BookDialog({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8"
+                className="h-10 sm:h-8"
                 onClick={backToDateTime}
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Cambiar horario
@@ -1843,7 +1862,7 @@ function EditDialog({
                 type="time"
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                className="h-9 w-36"
+                className="w-full sm:w-36"
               />
               <p className="text-xs text-muted-foreground">
                 Podés agendar fuera del horario de atención.
@@ -2110,8 +2129,8 @@ function WalkInDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Footprints className="h-5 w-5 text-brand" /> Registrar corte sin turno
+          <DialogTitle className="flex items-center gap-2 pr-8">
+            <Footprints className="h-5 w-5 shrink-0 text-brand" /> Registrar corte sin turno
           </DialogTitle>
           <DialogDescription>
             Atención por orden de llegada — Sin turno previo. Se registra el
@@ -2121,14 +2140,14 @@ function WalkInDialog({
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>Cliente</Label>
               <div className="inline-flex rounded-lg border p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setMode("existing")}
                   className={cn(
-                    "rounded-md px-2.5 py-1 font-medium transition-colors",
+                    "min-h-9 rounded-md px-2.5 py-1.5 font-medium transition-colors sm:min-h-0 sm:py-1",
                     mode === "existing"
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:bg-accent",
@@ -2140,7 +2159,7 @@ function WalkInDialog({
                   type="button"
                   onClick={() => setMode("new")}
                   className={cn(
-                    "rounded-md px-2.5 py-1 font-medium transition-colors",
+                    "min-h-9 rounded-md px-2.5 py-1.5 font-medium transition-colors sm:min-h-0 sm:py-1",
                     mode === "new"
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground hover:bg-accent",

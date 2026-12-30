@@ -35,7 +35,7 @@ export default async function AuditPage() {
         <EmptyState title="Sin registros" description="Todavía no hay actividad." />
       ) : (
         <div className="rounded-xl border bg-card">
-          <Table>
+          <Table className="min-w-[820px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Fecha</TableHead>

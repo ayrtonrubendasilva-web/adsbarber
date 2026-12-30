@@ -72,7 +72,7 @@ export function ModulesSwitch({
               )}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-2 font-medium">
+                <div className="flex flex-wrap items-center gap-2 font-medium">
                   {m.label}
                   <Badge variant={active ? "success" : "muted"}>
                     {active ? "Habilitado" : "Deshabilitado"}
@@ -85,6 +85,7 @@ export function ModulesSwitch({
               <Button
                 size="sm"
                 variant={active ? "outline" : "default"}
+                className="shrink-0"
                 onClick={() => toggle(m.key)}
                 disabled={busyKey !== null}
               >

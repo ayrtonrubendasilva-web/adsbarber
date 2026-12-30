@@ -119,8 +119,8 @@ export function UsersClient({
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={() => setCreateOpen(true)}>
+      <div className="mb-4 flex justify-stretch sm:justify-end">
+        <Button onClick={() => setCreateOpen(true)} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" /> Nuevo usuario
         </Button>
       </div>
@@ -129,7 +129,7 @@ export function UsersClient({
         <EmptyState title="Sin usuarios" description="Creá el primer usuario." />
       ) : (
         <div className="rounded-xl border bg-card">
-          <Table>
+          <Table className="min-w-[720px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Nombre</TableHead>

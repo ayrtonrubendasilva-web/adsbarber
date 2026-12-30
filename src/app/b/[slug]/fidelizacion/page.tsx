@@ -54,7 +54,7 @@ export default async function PublicFidelityPage({
     : null;
 
   const header = (
-    <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
           {tenant.logoUrl ? (
@@ -80,7 +80,7 @@ export default async function PublicFidelityPage({
         </div>
         <a
           href={`/b/${slug}`}
-          className="shrink-0 text-sm text-muted-foreground hover:underline"
+          className="shrink-0 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           Inicio
         </a>
@@ -92,7 +92,7 @@ export default async function PublicFidelityPage({
     return (
       <main className="brand-texture min-h-screen">
         {header}
-        <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-xl px-4 py-8 pb-12 sm:px-6 sm:py-10">
           <div className="text-center">
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/15 text-brand">
               <span className="text-2xl">★</span>
@@ -291,7 +291,7 @@ export default async function PublicFidelityPage({
   return (
     <main className="brand-texture min-h-screen">
       {header}
-      <div className="mx-auto max-w-2xl px-4 py-5 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-2xl px-4 py-5 pb-12 sm:px-6 sm:py-8">
         <FidelityPortal
           slug={slug}
           tenantName={tenant.name}

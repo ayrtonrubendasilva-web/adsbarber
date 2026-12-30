@@ -155,31 +155,38 @@ export default async function StatsPage({
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Link
           href={`/panel/estadisticas?from=${fmt(prevFrom)}&to=${fmt(prevTo)}`}
-          className="rounded-lg border p-2 hover:bg-accent"
+          aria-label="Período anterior"
+          className="flex h-10 w-10 items-center justify-center rounded-lg border hover:bg-accent sm:h-9 sm:w-9"
         >
           <ChevronLeft className="h-4 w-4" />
         </Link>
-        <form className="flex items-center gap-2" method="GET" action="/panel/estadisticas">
+        <form
+          className="order-3 grid w-full grid-cols-2 gap-2 sm:order-none sm:flex sm:w-auto sm:items-center"
+          method="GET"
+          action="/panel/estadisticas"
+        >
           <input
             type="date"
             name="from"
+            aria-label="Desde"
             defaultValue={fmt(from)}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
+            className="h-10 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm sm:h-9 sm:w-auto sm:px-3"
           />
-          <span className="text-muted-foreground">—</span>
           <input
             type="date"
             name="to"
+            aria-label="Hasta"
             defaultValue={fmt(to)}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
+            className="h-10 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm sm:h-9 sm:w-auto sm:px-3"
           />
-          <Button type="submit" size="sm">
+          <Button type="submit" size="sm" className="col-span-2 h-10 sm:col-span-1 sm:h-8">
             Aplicar
           </Button>
         </form>
         <Link
           href={`/panel/estadisticas?from=${fmt(nextFrom)}&to=${fmt(nextTo)}`}
-          className="rounded-lg border p-2 hover:bg-accent"
+          aria-label="Período siguiente"
+          className="flex h-10 w-10 items-center justify-center rounded-lg border hover:bg-accent sm:h-9 sm:w-9"
         >
           <ChevronRight className="h-4 w-4" />
         </Link>
@@ -189,7 +196,7 @@ export default async function StatsPage({
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         Turnos
       </h2>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         <StatCard label="Total de turnos" value={totalAppts} icon={BarChart3} />
         <StatCard label="Pendientes" value={pending} icon={BarChart3} />
         <StatCard label="Finalizados" value={completed} icon={BarChart3} />
@@ -202,7 +209,7 @@ export default async function StatsPage({
       <h2 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         Comercial
       </h2>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Cortes realizados" value={visits.length} icon={BarChart3} />
         <StatCard label="Ingresos" value={formatCurrency(income)} icon={BarChart3} accent />
         <StatCard label="Clientes nuevos" value={newCustomers} icon={BarChart3} />
@@ -213,7 +220,7 @@ export default async function StatsPage({
       <h2 className="mb-2 mt-6 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
         Fidelización
       </h2>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Sellos generados" value={stamps} icon={BarChart3} />
         <StatCard label="Premios otorgados" value={rewardsGranted} icon={BarChart3} />
         <StatCard label="Premios canjeados" value={rewardsRedeemed} icon={BarChart3} />
@@ -245,7 +252,7 @@ export default async function StatsPage({
             <CardTitle>Barberos con mayor actividad</CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <Table className="min-w-[320px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>Barbero</TableHead>

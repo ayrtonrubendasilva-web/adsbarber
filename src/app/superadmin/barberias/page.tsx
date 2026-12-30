@@ -64,7 +64,7 @@ export default async function BarbershopsPage() {
         />
       ) : (
         <div className="rounded-xl border bg-card">
-          <Table>
+          <Table className="min-w-[860px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Barbería</TableHead>

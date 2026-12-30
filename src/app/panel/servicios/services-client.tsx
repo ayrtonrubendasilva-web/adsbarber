@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type ServiceRow = {
   id: string;
@@ -49,6 +50,8 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceRow | null>(null);
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState<ServiceRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const { register, handleSubmit, reset, formState } = useForm<ServiceInput>({
     resolver: zodResolver(serviceSchema),
@@ -91,19 +94,22 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
     } else toast.error(r.error);
   }
 
-  async function doDelete(s: ServiceRow) {
-    if (!confirm(`¿Eliminar el servicio "${s.name}"?`)) return;
-    const r = await deleteService(s.id);
+  async function doDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    const r = await deleteService(deleting.id);
+    setDeleteBusy(false);
     if (r.ok) {
       toast.success("Servicio eliminado");
+      setDeleting(null);
       router.refresh();
     } else toast.error(r.error);
   }
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={openCreate}>
+      <div className="mb-4 flex justify-stretch sm:justify-end">
+        <Button onClick={openCreate} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" /> Nuevo servicio
         </Button>
       </div>
@@ -120,7 +126,7 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
         />
       ) : (
         <div className="rounded-xl border bg-card">
-          <Table>
+          <Table className="min-w-[660px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Servicio</TableHead>
@@ -156,13 +162,13 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon-sm" onClick={() => openEdit(s)}>
+                      <Button variant="ghost" size="icon-sm" onClick={() => openEdit(s)} aria-label={`Editar ${s.name}`}>
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => doToggle(s)}>
+                      <Button variant="ghost" size="icon-sm" onClick={() => doToggle(s)} aria-label={s.active ? `Desactivar ${s.name}` : `Activar ${s.name}`}>
                         {s.active ? <Ban className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                       </Button>
-                      <Button variant="ghost" size="icon-sm" onClick={() => doDelete(s)}>
+                      <Button variant="ghost" size="icon-sm" onClick={() => setDeleting(s)} aria-label={`Eliminar ${s.name}`}>
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>
@@ -217,6 +223,20 @@ export function ServicesClient({ services }: { services: ServiceRow[] }) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Eliminar servicio"
+        description={
+          deleting
+            ? `¿Eliminar el servicio "${deleting.name}"? Esta acción no se puede deshacer.`
+            : ""
+        }
+        confirmLabel="Eliminar"
+        onConfirm={doDelete}
+        busy={deleteBusy}
+      />
     </div>
   );
 }

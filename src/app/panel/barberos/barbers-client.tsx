@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { initials } from "@/lib/utils";
 
@@ -55,6 +56,8 @@ export function BarbersClient({
   const [editing, setEditing] = useState<BarberRow | null>(null);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState<BarberRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const { register, handleSubmit, reset, formState } = useForm<BarberInput>({
     resolver: zodResolver(barberSchema),
@@ -101,11 +104,14 @@ export function BarbersClient({
     } else toast.error(r.error);
   }
 
-  async function doDelete(b: BarberRow) {
-    if (!confirm(`¿Eliminar a ${b.name} ${b.lastName}?`)) return;
-    const r = await deleteBarber(b.id);
+  async function doDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    const r = await deleteBarber(deleting.id);
+    setDeleteBusy(false);
     if (r.ok) {
       toast.success("Barbero eliminado");
+      setDeleting(null);
       router.refresh();
     } else toast.error(r.error);
   }
@@ -116,17 +122,17 @@ export function BarbersClient({
       <div>
         {primary ? (
           <Card className="max-w-xl">
-            <CardContent className="space-y-4 pt-6">
-              <div className="flex items-center gap-4">
-                <Avatar className="h-14 w-14">
+            <CardContent className="space-y-4 p-4 sm:p-6">
+              <div className="flex items-center gap-3 sm:gap-4">
+                <Avatar className="h-12 w-12 shrink-0 sm:h-14 sm:w-14">
                   <AvatarFallback>{initials(primary.name, primary.lastName)}</AvatarFallback>
                 </Avatar>
-                <div>
-                  <div className="flex items-center gap-2 font-semibold">
-                    {primary.name} {primary.lastName}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 font-semibold">
+                    <span className="break-words">{primary.name} {primary.lastName}</span>
                     <Badge variant="brand"><Star className="h-3 w-3" /> Principal</Badge>
                   </div>
-                  <div className="text-sm text-muted-foreground">{primary.email}</div>
+                  <div className="break-all text-sm text-muted-foreground">{primary.email}</div>
                 </div>
               </div>
               <div className="text-sm text-muted-foreground">
@@ -185,8 +191,8 @@ export function BarbersClient({
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
-        <Button onClick={openCreate}>
+      <div className="mb-4 flex justify-stretch sm:justify-end">
+        <Button onClick={openCreate} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" /> Nuevo barbero
         </Button>
       </div>
@@ -205,7 +211,7 @@ export function BarbersClient({
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {barbers.map((b) => (
             <Card key={b.id}>
-              <CardContent className="space-y-3 pt-6">
+              <CardContent className="space-y-3 p-4 sm:p-6">
                 <div className="flex items-center gap-3">
                   <Avatar>
                     <AvatarFallback>{initials(b.name, b.lastName)}</AvatarFallback>
@@ -231,13 +237,13 @@ export function BarbersClient({
                 </div>
 
                 <div className="flex justify-end gap-1 border-t pt-2">
-                  <Button variant="ghost" size="icon-sm" onClick={() => openEdit(b)}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => openEdit(b)} aria-label={`Editar ${b.name} ${b.lastName}`}>
                     <Pencil className="h-4 w-4" />
                   </Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => doToggle(b)}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => doToggle(b)} aria-label={b.active ? `Desactivar ${b.name}` : `Activar ${b.name}`}>
                     {b.active ? <Ban className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                   </Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => doDelete(b)}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => setDeleting(b)} aria-label={`Eliminar ${b.name} ${b.lastName}`}>
                     <Trash2 className="h-4 w-4 text-destructive" />
                   </Button>
                 </div>
@@ -334,6 +340,20 @@ export function BarbersClient({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Eliminar barbero"
+        description={
+          deleting
+            ? `¿Eliminar a ${deleting.name} ${deleting.lastName}? Esta acción no se puede deshacer.`
+            : ""
+        }
+        confirmLabel="Eliminar"
+        onConfirm={doDelete}
+        busy={deleteBusy}
+      />
     </div>
   );
 }

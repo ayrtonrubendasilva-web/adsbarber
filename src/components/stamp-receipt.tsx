@@ -38,15 +38,15 @@ export function StampReceiptCard({
         className,
       )}
     >
-      <div className="border-b bg-gradient-to-br from-brand/15 via-brand/5 to-transparent px-5 py-4">
+      <div className="border-b bg-gradient-to-br from-brand/15 via-brand/5 to-transparent px-4 py-4 sm:px-5">
         <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-brand">
           <Store className="h-4 w-4" /> Comprobante de servicio
         </div>
         <div className="mt-1 text-lg font-bold leading-tight">
           {receipt.tenantName}
         </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Badge variant={walkIn ? "brand" : "default"}>
+        <div className="mt-2 flex flex-wrap gap-1.5 sm:gap-2">
+          <Badge variant={walkIn ? "brand" : "default"} className="h-auto max-w-full whitespace-normal text-left leading-snug">
             {walkIn
               ? "Atención por orden de llegada — Sin turno previo"
               : "Tenía turno agendado"}
@@ -57,11 +57,11 @@ export function StampReceiptCard({
         </div>
       </div>
 
-      <div className="space-y-3 px-5 py-4 text-sm">
+      <div className="space-y-3 px-4 py-4 text-sm sm:px-5">
         <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-2">
+          <div className="flex min-w-0 items-start gap-2">
             <User className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold">
                 {receipt.customerName} {receipt.customerLastName}
               </div>

@@ -149,7 +149,7 @@ export default async function FidelityPage() {
         icon={CreditCard}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatCard label="Sellos generados" value={totals._sum.totalStamps ?? 0} icon={Star} accent />
         <StatCard label="Premios disponibles" value={availableRewards} icon={Gift} />
         <StatCard label="Premios canjeados" value={rewardedCount} icon={CheckCircle2} />
@@ -174,7 +174,7 @@ export default async function FidelityPage() {
                 description="Cuando registres clientes y cortes, aparecerán aquí."
               />
             ) : (
-              <Table>
+              <Table className="min-w-[680px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Cliente</TableHead>

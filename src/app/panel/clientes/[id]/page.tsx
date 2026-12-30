@@ -83,7 +83,7 @@ export default async function CustomerDetailPage({
                 {card?.stampsCurrent ?? 0}
                 <span className="text-lg text-muted-foreground">/{stampsPer}</span>
               </div>
-              <div className="mt-3 flex gap-1.5">
+              <div className="mt-3 flex flex-wrap gap-1.5">
                 {Array.from({ length: stampsPer }).map((_, i) => (
                   <Star
                     key={i}
@@ -95,18 +95,18 @@ export default async function CustomerDetailPage({
                   />
                 ))}
               </div>
-              <div className="mt-4 flex justify-between text-sm">
-                <div>
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
+                <div className="min-w-0">
                   <div className="font-bold">{card?.rewardsAvailable ?? 0}</div>
-                  <div className="text-xs text-muted-foreground">Premios disponibles</div>
+                  <div className="text-[11px] leading-tight text-muted-foreground sm:text-xs">Premios disponibles</div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="font-bold">{card?.totalStamps ?? 0}</div>
-                  <div className="text-xs text-muted-foreground">Sellos totales</div>
+                  <div className="text-[11px] leading-tight text-muted-foreground sm:text-xs">Sellos totales</div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="font-bold">{card?.rewardsRedeemed ?? 0}</div>
-                  <div className="text-xs text-muted-foreground">Canjeados</div>
+                  <div className="text-[11px] leading-tight text-muted-foreground sm:text-xs">Canjeados</div>
                 </div>
               </div>
             </div>
@@ -117,10 +117,10 @@ export default async function CustomerDetailPage({
                 {availableRewards.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
                   >
                     <span className="flex items-center gap-2">
-                      <Gift className="h-4 w-4 text-success" /> Corte gratis
+                      <Gift className="h-4 w-4 shrink-0 text-success" /> Corte gratis
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {formatDate(r.grantedAt)}
@@ -163,7 +163,7 @@ export default async function CustomerDetailPage({
                   Sin cortes registrados.
                 </p>
               ) : (
-                <Table>
+                <Table className="min-w-[520px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Fecha</TableHead>
@@ -207,7 +207,7 @@ export default async function CustomerDetailPage({
                   Sin turnos.
                 </p>
               ) : (
-                <Table>
+                <Table className="min-w-[420px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Fecha</TableHead>

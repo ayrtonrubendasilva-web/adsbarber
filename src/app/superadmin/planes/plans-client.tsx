@@ -147,8 +147,8 @@ export function PlansClient({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
-        <Button onClick={openCreate}>
+      <div className="flex justify-stretch sm:justify-end">
+        <Button onClick={openCreate} className="w-full sm:w-auto">
           <Plus className="h-4 w-4" /> Nuevo plan
         </Button>
       </div>
@@ -159,8 +159,8 @@ export function PlansClient({
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {plans.map((p) => (
             <Card key={p.id} className={p.active ? "" : "opacity-60"}>
-              <CardHeader className="flex-row items-start justify-between space-y-0">
-                <div>
+              <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
+                <div className="min-w-0">
                   <CardTitle>{p.name}</CardTitle>
                   {p.description && (
                     <p className="mt-1 text-sm text-muted-foreground">{p.description}</p>
@@ -228,7 +228,7 @@ export function PlansClient({
             <CardTitle>Suscripciones</CardTitle>
           </CardHeader>
           <CardContent>
-            <Table>
+            <Table className="min-w-[520px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>Barbería</TableHead>

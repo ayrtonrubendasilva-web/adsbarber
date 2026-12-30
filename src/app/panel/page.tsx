@@ -144,7 +144,7 @@ export default async function PanelDashboard() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {showAgenda && (
           <>
             <StatCard label="Turnos de hoy" value={todayAppointments} icon={Clock} accent />
@@ -203,7 +203,7 @@ export default async function PanelDashboard() {
 
       {showAgenda && (
         <Card className="mt-6">
-          <CardHeader className="flex-row items-center justify-between">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>Próximos turnos</CardTitle>
             <Link href="/panel/agenda" className="flex items-center gap-1 text-sm text-primary hover:underline">
               Ver agenda <ArrowRight className="h-4 w-4" />
@@ -217,23 +217,26 @@ export default async function PanelDashboard() {
             ) : (
               <div className="divide-y">
                 {upcoming.map((a) => (
-                  <div key={a.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="flex items-center gap-3">
+                  <div key={a.id} className="flex items-center justify-between gap-2 py-3 sm:gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg bg-muted text-xs">
                         <span className="font-bold">{new Date(a.startsAt).getDate()}</span>
                         <span className="text-[10px] uppercase">{DAY_SHORT[new Date(a.startsAt).getDay()]}</span>
                       </div>
-                      <div>
-                        <div className="font-medium">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">
                           {appointmentCustomerName(a)}
                         </div>
-                        <div className="text-xs text-muted-foreground">
+                        <div className="truncate text-xs text-muted-foreground">
                           {formatTime24(a.startsAt)} · {a.service.name} ·{" "}
                           {a.barber?.user?.name ?? "Barbero"}
                         </div>
                       </div>
                     </div>
-                    <Badge variant={APPOINTMENT_STATUS_BADGE[a.status]}>
+                    <Badge
+                      variant={APPOINTMENT_STATUS_BADGE[a.status]}
+                      className="shrink-0"
+                    >
                       {APPOINTMENT_STATUS[a.status]}
                     </Badge>
                   </div>

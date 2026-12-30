@@ -507,11 +507,11 @@ export function FidelityPortal({
             : "cursor-not-allowed border-border bg-muted/40 opacity-70",
         )}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex items-center gap-2 font-semibold">
               <Scissors className="h-4 w-4 shrink-0 text-brand" />
-              <span className="truncate">{a.serviceName}</span>
+              <span className="min-w-0 break-words">{a.serviceName}</span>
             </div>
             {a.isGuest && (
               <div className="mt-1.5 rounded-lg bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">
@@ -530,14 +530,14 @@ export function FidelityPortal({
               <div>Turno #{a.code}</div>
             </div>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-col sm:items-end">
             {a.nameMatches && (
               <Badge variant="success">Coincide con tu nombre</Badge>
             )}
             <Badge variant={APPT_STATE_BADGE[a.state]}>
               {APPT_STATE_LABEL[a.state]}
             </Badge>
-            <span className="text-sm font-semibold">
+            <span className="text-sm font-semibold sm:mt-0.5">
               {formatCurrency(a.price)}
             </span>
             {canSelect && (
@@ -561,16 +561,16 @@ export function FidelityPortal({
   return (
     <div className="space-y-5">
       {/* Tarjeta del cliente */}
-      <div className="rounded-2xl border bg-card p-5 shadow-sm">
-        <div className="flex items-start justify-between gap-3">
+      <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
+        <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Cliente</div>
-            <div className="truncate text-lg font-semibold leading-tight">
+            <div className="truncate text-base font-semibold leading-tight sm:text-lg">
               {customer.name} {customer.lastName}
             </div>
             <div className="text-xs text-muted-foreground">DNI {customer.dni}</div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <div className="text-right">
               <div className="text-xs text-muted-foreground">Sellos</div>
               <div className="text-2xl font-bold leading-none">
@@ -586,6 +586,7 @@ export function FidelityPortal({
               onClick={logout}
               disabled={busy === "logout"}
               title="Salir de esta barbería"
+              aria-label="Salir de esta barbería"
             >
               {busy === "logout" ? <Spinner /> : <LogOut className="h-4 w-4" />}
             </Button>
@@ -598,25 +599,25 @@ export function FidelityPortal({
               key={i}
               className={
                 i < card.stampsCurrent
-                  ? "h-7 w-7 fill-brand text-brand"
-                  : "h-7 w-7 text-muted-foreground/25"
+                  ? "h-6 w-6 fill-brand text-brand sm:h-7 sm:w-7"
+                  : "h-6 w-6 text-muted-foreground/25 sm:h-7 sm:w-7"
               }
             />
           ))}
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
-          <div className="rounded-xl bg-muted p-2.5">
-            <div className="text-lg font-bold">{card.rewardsAvailable}</div>
-            <div className="text-[11px] text-muted-foreground">Premios disponibles</div>
+        <div className="mt-4 grid grid-cols-3 gap-1.5 text-center text-sm sm:gap-2">
+          <div className="rounded-xl bg-muted p-2 sm:p-2.5">
+            <div className="text-base font-bold sm:text-lg">{card.rewardsAvailable}</div>
+            <div className="text-[10px] leading-tight text-muted-foreground sm:text-[11px]">Premios disponibles</div>
           </div>
-          <div className="rounded-xl bg-muted p-2.5">
-            <div className="text-lg font-bold">{card.rewardsRedeemed}</div>
-            <div className="text-[11px] text-muted-foreground">Premios canjeados</div>
+          <div className="rounded-xl bg-muted p-2 sm:p-2.5">
+            <div className="text-base font-bold sm:text-lg">{card.rewardsRedeemed}</div>
+            <div className="text-[10px] leading-tight text-muted-foreground sm:text-[11px]">Premios canjeados</div>
           </div>
-          <div className="rounded-xl bg-muted p-2.5">
-            <div className="text-lg font-bold">{card.totalStamps}</div>
-            <div className="text-[11px] text-muted-foreground">Sellos totales</div>
+          <div className="rounded-xl bg-muted p-2 sm:p-2.5">
+            <div className="text-base font-bold sm:text-lg">{card.totalStamps}</div>
+            <div className="text-[10px] leading-tight text-muted-foreground sm:text-[11px]">Sellos totales</div>
           </div>
         </div>
 
@@ -638,7 +639,7 @@ export function FidelityPortal({
       )}
 
       {/* Flujo principal */}
-      <div className="rounded-2xl border bg-card p-5 shadow-sm">
+      <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
         {step === "choose" && (
           <div className="space-y-4">
             <div className="text-center">
@@ -653,7 +654,7 @@ export function FidelityPortal({
             <div className="grid gap-3">
               <Button
                 size="lg"
-                className="h-16 w-full justify-start gap-3 rounded-2xl px-5 text-left text-base font-semibold"
+                className="h-auto min-h-16 w-full justify-start gap-3 whitespace-normal rounded-2xl px-4 py-3 text-left text-base font-semibold sm:px-5"
                 onClick={() => {
                   setType("WITH_APPOINTMENT");
                   setApptId("");
@@ -672,7 +673,7 @@ export function FidelityPortal({
               <Button
                 size="lg"
                 variant="outline"
-                className="h-16 w-full justify-start gap-3 rounded-2xl border-brand/40 px-5 text-left text-base font-semibold hover:bg-brand/10"
+                className="h-auto min-h-16 w-full justify-start gap-3 whitespace-normal rounded-2xl border-brand/40 px-4 py-3 text-left text-base font-semibold hover:bg-brand/10 sm:px-5"
                 onClick={() => {
                   setType("WALK_IN");
                   setServiceId("");
@@ -925,7 +926,7 @@ export function FidelityPortal({
 
       {/* Mis solicitudes recientes */}
       {requests.length > 0 && (
-        <div className="rounded-2xl border bg-card p-5 shadow-sm">
+        <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
           <h2 className="font-semibold">Mis solicitudes recientes</h2>
           <div className="mt-3 divide-y">
             {requests.map((r) => (
@@ -956,7 +957,7 @@ export function FidelityPortal({
                       </div>
                     )}
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-2">
+                  <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end">
                     <Badge variant={SERVICE_REQUEST_STATUS_BADGE[r.status]}>
                       {SERVICE_REQUEST_STATUS[r.status]}
                     </Badge>
@@ -977,16 +978,16 @@ export function FidelityPortal({
 
       {/* Últimos cortes */}
       {visits.length > 0 && (
-        <div className="rounded-2xl border bg-card p-5 shadow-sm">
+        <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
           <h2 className="font-semibold">Últimos cortes</h2>
           <div className="mt-3 divide-y">
             {visits.map((v) => (
               <div
                 key={v.id}
-                className="flex items-center justify-between gap-3 py-2 text-sm"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 text-sm"
               >
-                <span>{v.serviceName}</span>
-                <span className="text-muted-foreground">
+                <span className="min-w-0 break-words">{v.serviceName}</span>
+                <span className="shrink-0 text-xs text-muted-foreground sm:text-sm">
                   {formatDate(v.date)} {v.isFree ? "· Gratis" : ""}
                 </span>
               </div>

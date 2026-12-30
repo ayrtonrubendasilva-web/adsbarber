@@ -116,15 +116,37 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
+  const logoutFormRef = React.useRef<HTMLFormElement>(null);
   const { theme, toggle } = useTheme();
   const items = buildNav(variant, user.role, modules);
+  const fullName = `${user.name} ${user.lastName}`.trim();
+
+  // Cerrar el menú móvil al navegar.
+  React.useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  // Bloquear el scroll del fondo y cerrar con Escape mientras el menú está abierto.
+  React.useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const sidebar = (
-    <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2 border-b px-4">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b px-4 pr-12">
         <Logo size="sm" />
         {tenantName && (
-          <span className="truncate text-xs font-medium text-muted-foreground">
+          <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
             {tenantName}
           </span>
         )}
@@ -137,26 +159,41 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               onClick={() => setOpen(false)}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors sm:py-2",
                 active
-                  ? "bg-primary text-primary-foreground"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:bg-accent hover:text-foreground",
               )}
             >
-              <item.icon className="h-[18px] w-[18px]" />
-              {item.label}
+              <item.icon className="h-[18px] w-[18px] shrink-0" />
+              <span className="truncate">{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      <div className="border-t p-3">
+      <div className="shrink-0 space-y-2 border-t p-3 pb-safe">
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+          <Avatar className="h-8 w-8 shrink-0">
+            {user.avatarUrl && <AvatarImage src={user.avatarUrl} />}
+            <AvatarFallback>{initials(user.name, user.lastName)}</AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium leading-tight">
+              {fullName}
+            </div>
+            <div className="truncate text-xs text-muted-foreground">
+              {ROLE_LABELS[user.role]}
+            </div>
+          </div>
+        </div>
         <form action={logoutAction}>
           <button
             type="submit"
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive sm:py-2"
           >
             <LogOut className="h-[18px] w-[18px]" />
             Cerrar sesión
@@ -167,7 +204,7 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       {/* Sidebar escritorio */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r bg-sidebar lg:block">
         {sidebar}
@@ -175,14 +212,21 @@ export function AppShell({
 
       {/* Sidebar móvil */}
       {open && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de navegación"
+        >
           <div
-            className="absolute inset-0 bg-black/60"
+            className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-sm"
             onClick={() => setOpen(false)}
           />
-          <aside className="absolute inset-y-0 left-0 w-64 animate-slide-up bg-sidebar shadow-xl">
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] animate-slide-in-left bg-sidebar shadow-2xl">
             <button
-              className="absolute right-3 top-4 rounded-md p-1 text-muted-foreground hover:bg-accent"
+              type="button"
+              aria-label="Cerrar menú"
+              className="absolute right-2.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               onClick={() => setOpen(false)}
             >
               <X className="h-5 w-5" />
@@ -193,32 +237,34 @@ export function AppShell({
       )}
 
       {/* Contenido */}
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-background/80 px-4 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3">
+      <div className="flex min-h-dvh min-w-0 flex-col lg:pl-64">
+        <header className="sticky top-0 z-20 flex min-h-14 items-center justify-between gap-2 border-b bg-background/85 px-3 pt-[env(safe-area-inset-top)] backdrop-blur sm:min-h-16 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
+              className="shrink-0 lg:hidden"
               onClick={() => setOpen(true)}
+              aria-label="Abrir menú"
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <div className="flex items-center gap-2">
-              <Logo size="sm" showText={false} className="lg:hidden" />
-              <span className="hidden text-sm text-muted-foreground sm:block">
+            <div className="flex min-w-0 items-center gap-2">
+              <Logo size="sm" showText={false} className="shrink-0 lg:hidden" />
+              <span className="hidden truncate text-sm text-muted-foreground sm:block">
                 {tenantName ?? "ADS BARBER"}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <InstallAppButton className="hidden sm:inline-flex" />
             <Button
               variant="ghost"
               size="icon"
               onClick={toggle}
               title="Cambiar tema"
+              aria-label="Cambiar tema"
             >
               {theme === "dark" ? (
                 <Sun className="h-[18px] w-[18px]" />
@@ -229,7 +275,11 @@ export function AppShell({
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-accent">
+                <button
+                  type="button"
+                  className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-accent sm:px-2"
+                  aria-label="Menú de usuario"
+                >
                   <Avatar className="h-8 w-8">
                     {user.avatarUrl && <AvatarImage src={user.avatarUrl} />}
                     <AvatarFallback>
@@ -238,7 +288,7 @@ export function AppShell({
                   </Avatar>
                   <div className="hidden text-left sm:block">
                     <div className="text-sm font-medium leading-none">
-                      {user.name} {user.lastName}
+                      {fullName}
                     </div>
                     <div className="mt-0.5 text-xs text-muted-foreground">
                       {ROLE_LABELS[user.role]}
@@ -249,28 +299,30 @@ export function AppShell({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>
-                  {user.name} {user.lastName}
+                  {fullName}
                   <span className="block text-xs font-normal text-muted-foreground">
                     {ROLE_LABELS[user.role]}
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem asChild>
-                  <form action={logoutAction} className="w-full">
-                    <button
-                      type="submit"
-                      className="flex w-full items-center gap-2 text-destructive"
-                    >
-                      <LogOut className="h-4 w-4" /> Cerrar sesión
-                    </button>
-                  </form>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    logoutFormRef.current?.requestSubmit();
+                  }}
+                >
+                  <LogOut className="h-4 w-4" /> Cerrar sesión
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <form ref={logoutFormRef} action={logoutAction} className="hidden" />
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-3 pb-10 sm:p-6 lg:p-8">
+          {children}
+        </main>
       </div>
     </div>
   );

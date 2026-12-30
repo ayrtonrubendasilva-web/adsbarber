@@ -54,6 +54,13 @@ export function ThemeProvider({
         position="top-right"
         richColors
         closeButton
+        offset={16}
+        mobileOffset={12}
+        toastOptions={{
+          classNames: {
+            toast: "rounded-xl border bg-card text-card-foreground shadow-lg",
+          },
+        }}
       />
     </ThemeContext.Provider>
   );

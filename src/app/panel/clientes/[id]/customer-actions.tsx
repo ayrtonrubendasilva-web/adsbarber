@@ -96,19 +96,19 @@ export function CustomerActions({
   }
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button onClick={() => setCutOpen(true)}>
+    <div className="grid gap-2 sm:flex sm:flex-wrap">
+      <Button onClick={() => setCutOpen(true)} className="w-full sm:w-auto">
         <Plus className="h-4 w-4" /> Registrar corte
       </Button>
       {whatsappUrl && (
-        <Button asChild variant="outline">
+        <Button asChild variant="outline" className="w-full sm:w-auto">
           <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
             <MessageCircle className="h-4 w-4" /> Enviar WhatsApp
           </a>
         </Button>
       )}
       {rewards.length > 0 && (
-        <Button variant="outline" onClick={() => setRedeemOpen(true)}>
+        <Button variant="outline" className="w-full sm:w-auto" onClick={() => setRedeemOpen(true)}>
           <Gift className="h-4 w-4" /> Canjear premio
         </Button>
       )}

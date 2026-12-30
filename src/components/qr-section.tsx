@@ -60,7 +60,7 @@ export function QrSection({ url }: { url: string }) {
 
   return (
     <div className="max-w-2xl space-y-4">
-      <div className="rounded-2xl border bg-card p-6">
+      <div className="rounded-2xl border bg-card p-4 sm:p-6">
         <h3 className="font-semibold">QR de tu barbería</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Al escanearlo, el cliente se registra o ingresa con su DNI y consulta
@@ -71,9 +71,9 @@ export function QrSection({ url }: { url: string }) {
           <div className="rounded-xl border bg-white p-3">
             {png ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={png} alt="QR" className="h-48 w-48" />
+              <img src={png} alt="QR" className="h-44 w-44 sm:h-48 sm:w-48" />
             ) : (
-              <div className="flex h-48 w-48 items-center justify-center">
+              <div className="flex h-44 w-44 items-center justify-center sm:h-48 sm:w-48">
                 <QrCode className="h-8 w-8 text-muted-foreground" />
               </div>
             )}
@@ -84,20 +84,20 @@ export function QrSection({ url }: { url: string }) {
               {url}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" size="sm" onClick={downloadPng} disabled={!png}>
+              <Button variant="outline" size="sm" className="h-10" onClick={downloadPng} disabled={!png}>
                 <Download className="h-4 w-4" /> PNG
               </Button>
-              <Button variant="outline" size="sm" onClick={downloadSvg} disabled={!svg}>
+              <Button variant="outline" size="sm" className="h-10" onClick={downloadSvg} disabled={!svg}>
                 <Download className="h-4 w-4" /> SVG
               </Button>
-              <Button variant="outline" size="sm" onClick={copy}>
+              <Button variant="outline" size="sm" className="h-10" onClick={copy}>
                 <Copy className="h-4 w-4" /> Copiar URL
               </Button>
-              <Button variant="outline" size="sm" onClick={print} disabled={!png}>
+              <Button variant="outline" size="sm" className="h-10" onClick={print} disabled={!png}>
                 <Printer className="h-4 w-4" /> Imprimir
               </Button>
             </div>
-            <Button asChild variant="ghost" size="sm" className="w-full">
+            <Button asChild variant="ghost" size="sm" className="h-10 w-full">
               <a href={url} target="_blank" rel="noopener noreferrer">
                 <ExternalLink className="h-4 w-4" /> Abrir página pública
               </a>

@@ -72,15 +72,15 @@ export function ModalitySwitch({
               {barbers.map((b) => (
                 <div
                   key={b.id}
-                  className="flex items-center justify-between px-3 py-2 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm"
                 >
-                  <div>
-                    <div className="font-medium">{b.name}</div>
+                  <div className="min-w-0">
+                    <div className="break-words font-medium">{b.name}</div>
                     {b.email && (
-                      <div className="text-xs text-muted-foreground">{b.email}</div>
+                      <div className="break-all text-xs text-muted-foreground">{b.email}</div>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
                     {b.isPrimary && <Badge variant="brand">Principal</Badge>}
                     <Badge variant={b.active ? "success" : "muted"}>
                       {b.active ? "Activo" : "Inactivo"}

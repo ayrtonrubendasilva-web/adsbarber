@@ -21,12 +21,12 @@ const buttonVariants = cva(
         brand: "bg-brand text-brand-foreground shadow hover:bg-brand/90",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-6",
-        xl: "h-12 rounded-lg px-8 text-base",
-        icon: "h-9 w-9",
-        "icon-sm": "h-8 w-8",
+        default: "h-10 px-4 py-2 sm:h-9",
+        sm: "h-9 rounded-md px-3 text-xs sm:h-8",
+        lg: "h-11 rounded-md px-6 sm:h-10",
+        xl: "h-12 rounded-lg px-6 text-base sm:px-8",
+        icon: "h-10 w-10 sm:h-9 sm:w-9",
+        "icon-sm": "h-9 w-9 sm:h-8 sm:w-8",
       },
     },
     defaultVariants: {
