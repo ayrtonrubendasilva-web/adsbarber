@@ -149,37 +149,8 @@ export async function completeAppointment(input: {
           );
         }
 
-        // Finalizar sin cliente ni DNI: se marca el turno como completado sin
-        // crear visita en una ficha (no hay cliente al cual asociarla).
-        if (!customerId) {
-          await tx.appointment.update({
-            where: { id: appt.id },
-            data: {
-              status: "COMPLETED",
-              serviceId: service.id,
-              price,
-            },
-          });
-
-          await tx.serviceRequest.updateMany({
-            where: {
-              tenantId: input.tenantId,
-              appointmentId: appt.id,
-              status: "PENDING",
-            },
-            data: {
-              status: "REJECTED",
-              rejectionReason:
-                "El turno fue finalizado directamente por la barbería.",
-              resolvedAt: new Date(),
-              resolvedByUserId: input.userId,
-              dedupeKey: null,
-            },
-          });
-
-          return { visit: null, reward: null };
-        }
-
+        // El corte se registra siempre (aunque el turno sea de un invitado sin
+        // ficha) para que los ingresos y las estadísticas reflejen la atención.
         const visit = await tx.visit.create({
           data: {
             tenantId: input.tenantId,
@@ -199,9 +170,13 @@ export async function completeAppointment(input: {
           where: { id: appt.id },
           data: {
             status: "COMPLETED",
-            customerId,
-            guestName: null,
-            guestLastName: null,
+            ...(customerId
+              ? {
+                  customerId,
+                  guestName: null,
+                  guestLastName: null,
+                }
+              : {}),
             serviceId: service.id,
             price,
           },
@@ -225,7 +200,11 @@ export async function completeAppointment(input: {
         });
 
         let reward = null;
-        if (!input.skipStamp && (await isLoyaltyEnabled(tx, input.tenantId))) {
+        if (
+          customerId &&
+          !input.skipStamp &&
+          (await isLoyaltyEnabled(tx, input.tenantId))
+        ) {
           const r = await grantStamp(tx, input.tenantId, customerId, visit.id);
           reward = r.reward;
         }

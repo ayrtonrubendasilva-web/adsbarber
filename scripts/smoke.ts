@@ -31,6 +31,7 @@ import {
   savePushSubscription,
 } from "../src/lib/services/notifications";
 import { argentinaDayRange } from "../src/lib/utils";
+import { getMonthlyRevenue } from "../src/lib/services/revenue";
 
 const prisma = new PrismaClient();
 
@@ -1228,13 +1229,27 @@ async function main() {
     const guestAfter = await prisma.appointment.findUnique({ where: { id: guest.id } });
     const guestVisit = await prisma.visit.findUnique({ where: { appointmentId: guest.id } });
     check(
-      "finalizar sin sello: turno sin DNI se completa sin exigir DNI ni crear visita",
+      "finalizar sin sello: turno sin DNI completa y registra el ingreso sin ficha de cliente",
       guestAfter?.status === "COMPLETED" &&
         guestAfter?.customerId === null &&
         guestAfter?.guestName === "Sin" &&
-        guestVisit === null &&
-        guestRes.visit === null,
+        guestVisit !== null &&
+        guestVisit.customerId === null &&
+        Number(guestVisit.price) === 4500 &&
+        guestVisit.isFree === false &&
+        guestRes.visit?.id === guestVisit.id,
       { guestAfter, guestVisit, guestRes },
+    );
+
+    const monthly = await getMonthlyRevenue(tenant.id, 12);
+    const currentMonth = monthly[monthly.length - 1];
+    check(
+      "ingresos mes a mes: incluye 12 meses y suma el corte sin sello del invitado",
+      monthly.length === 12 &&
+        monthly.every((m, i) => i === 0 || m.key > monthly[i - 1].key) &&
+        currentMonth.income >= 9000 &&
+        currentMonth.count >= 2,
+      { monthly, currentMonth },
     );
   }
 

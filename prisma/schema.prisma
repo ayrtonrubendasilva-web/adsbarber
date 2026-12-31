@@ -432,8 +432,8 @@ model Visit {
   id         String   @id @default(cuid())
   tenantId   String
   tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customerId String
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   barberId   String?
   barber     Barber?  @relation(fields: [barberId], references: [id], onDelete: SetNull)
   serviceId  String? // puede ser nulo si el servicio fue eliminado

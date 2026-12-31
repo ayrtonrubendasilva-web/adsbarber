@@ -28,15 +28,23 @@ export async function GET(req: NextRequest) {
 
   const visits = await prisma.visit.findMany({
     where: { tenantId: user.tenantId, date: range },
-    include: { customer: true, barber: { include: { user: true } } },
+    include: {
+      customer: true,
+      appointment: true,
+      barber: { include: { user: true } },
+    },
     orderBy: { date: "asc" },
   });
 
   const header = ["Fecha", "Cliente", "DNI", "Servicio", "Barbero", "Precio", "Tipo"];
   const rows = visits.map((v) => [
     v.date.toISOString().slice(0, 10),
-    `${v.customer.name} ${v.customer.lastName}`,
-    v.customer.dni,
+    v.customer
+      ? `${v.customer.name} ${v.customer.lastName}`
+      : v.appointment?.guestName
+        ? `${v.appointment.guestName} ${v.appointment.guestLastName ?? ""}`.trim()
+        : "Invitado",
+    v.customer?.dni ?? "",
     v.serviceNameSnapshot ?? "—",
     v.barber?.user ? `${v.barber.user.name} ${v.barber.user.lastName}` : "—",
     toNumber(v.price),

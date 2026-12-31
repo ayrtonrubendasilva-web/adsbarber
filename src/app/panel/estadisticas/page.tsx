@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { formatCurrency, toDateKey, toNumber } from "@/lib/utils";
 import { DAY_NAMES } from "@/lib/constants";
+import { getMonthlyRevenue } from "@/lib/services/revenue";
 
 const DAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
@@ -37,7 +38,8 @@ export default async function StatsPage({
 
   const range = { gte: from, lte: to };
 
-  const [appointments, visits, newCustomers, stamps, rewards] = await Promise.all([
+  const [appointments, visits, newCustomers, stamps, rewards, monthlyRevenue] =
+    await Promise.all([
     prisma.appointment.findMany({
       where: { tenantId: tenant.id, startsAt: range },
       select: { startsAt: true, status: true },
@@ -52,7 +54,25 @@ export default async function StatsPage({
       where: { tenantId: tenant.id, grantedAt: range },
       select: { status: true },
     }),
+    getMonthlyRevenue(tenant.id, 12),
   ]);
+
+  const monthlyIncomeSeries = monthlyRevenue.map((m) => ({
+    x: m.label,
+    y: m.income,
+  }));
+  const bestMonth = monthlyRevenue.reduce(
+    (best, m) => (m.income > best.income ? m : best),
+    monthlyRevenue[0] ?? {
+      key: "",
+      year: 0,
+      month: 0,
+      label: "—",
+      income: 0,
+      count: 0,
+    },
+  );
+  const totalLast12 = monthlyRevenue.reduce((acc, m) => acc + m.income, 0);
 
   // Turnos
   const totalAppts = appointments.length;
@@ -67,7 +87,9 @@ export default async function StatsPage({
   const paidVisits = visits.filter((v) => !v.isFree);
   const income = paidVisits.reduce((acc, v) => acc + toNumber(v.price), 0);
 
-  const customerSet = new Set(visits.map((v) => v.customerId));
+  const customerSet = new Set(
+    visits.map((v) => v.customerId).filter((cid): cid is string => !!cid),
+  );
   const recurring = [...customerSet].filter(
     (cid) => visits.filter((v) => v.customerId === cid).length >= 2,
   ).length;
@@ -226,6 +248,70 @@ export default async function StatsPage({
         <StatCard label="Premios canjeados" value={rewardsRedeemed} icon={BarChart3} />
         <StatCard label="Premios pendientes" value={rewardsPending} icon={BarChart3} />
       </div>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Ingresos mes a mes (últimos 12 meses)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Últimos 12 meses
+              </p>
+              <p className="mt-1 text-xl font-bold">{formatCurrency(totalLast12)}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Mejor mes
+              </p>
+              <p className="mt-1 text-xl font-bold">
+                {bestMonth.income > 0
+                  ? `${bestMonth.label} · ${formatCurrency(bestMonth.income)}`
+                  : "—"}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                Promedio mensual
+              </p>
+              <p className="mt-1 text-xl font-bold">
+                {formatCurrency(totalLast12 / Math.max(monthlyRevenue.length, 1))}
+              </p>
+            </div>
+          </div>
+          <SimpleBar
+            data={monthlyIncomeSeries}
+            xKey="x"
+            yKey="y"
+            color="var(--brand)"
+            height={260}
+          />
+          <div className="mt-4 overflow-x-auto">
+            <Table className="min-w-[420px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Mes</TableHead>
+                  <TableHead className="text-right">Cortes pagos</TableHead>
+                  <TableHead className="text-right">Ingresos</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {[...monthlyRevenue].reverse().map((m) => (
+                  <TableRow key={m.key}>
+                    <TableCell className="font-medium">{m.label}</TableCell>
+                    <TableCell className="text-right">{m.count}</TableCell>
+                    <TableCell className="text-right">{formatCurrency(m.income)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Solo cortes pagos (sin premios canjeados). Los meses sin movimientos figuran en $0.
+          </p>
+        </CardContent>
+      </Card>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <Card>
