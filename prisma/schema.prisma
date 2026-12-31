@@ -83,54 +83,55 @@ enum ServiceRequestType {
 // ── TENANCY ────────────────────────────────────────────────
 
 model Tenant {
-  id          String       @id @default(cuid())
-  name        String // nombre comercial
-  slug        String       @unique // identificador público (adsbarber.com/b/[slug])
-  logoUrl     String?
-  phone       String?
-  whatsapp    String?
-  address     String?
-  modality    Modality     @default(INDIVIDUAL)
-  status      TenantStatus @default(ACTIVE)
+  id       String       @id @default(cuid())
+  name     String // nombre comercial
+  slug     String       @unique // identificador público (adsbarber.com/b/[slug])
+  logoUrl  String?
+  phone    String?
+  whatsapp String?
+  address  String?
+  modality Modality     @default(INDIVIDUAL)
+  status   TenantStatus @default(ACTIVE)
 
   // módulos habilitados por el superadmin: AGENDA, CLIENTES, FIDELIZACION, ESTADISTICAS
-  modules     String[]     @default(["AGENDA", "CLIENTES", "FIDELIZACION", "ESTADISTICAS"])
+  modules String[] @default(["AGENDA", "CLIENTES", "FIDELIZACION", "ESTADISTICAS"])
 
   // administrador propietario
   adminUserId String? @unique
   adminUser   User?   @relation("TenantAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
 
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  settings     TenantSettings?
-  users        User[]          @relation("TenantUsers")
-  barbers      Barber[]
-  customers    Customer[]
-  services     Service[]
-  appointments Appointment[]
-  visits       Visit[]
-  loyaltyCards LoyaltyCard[]
-  subscriptions Subscription[]
-  auditLogs    AuditLog[]
+  settings          TenantSettings?
+  users             User[]             @relation("TenantUsers")
+  barbers           Barber[]
+  customers         Customer[]
+  services          Service[]
+  appointments      Appointment[]
+  visits            Visit[]
+  loyaltyCards      LoyaltyCard[]
+  subscriptions     Subscription[]
+  auditLogs         AuditLog[]
+  pushSubscriptions PushSubscription[]
 
   @@index([status])
 }
 
 model TenantSettings {
-  id          String  @id @default(cuid())
-  tenantId    String  @unique
-  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id       String @id @default(cuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   // apariencia
-  theme       String  @default("dark") // "dark" | "light"
-  accentColor String  @default("#e8a13a") // color de acento (dorado)
+  theme       String @default("dark") // "dark" | "light"
+  accentColor String @default("#e8a13a") // color de acento (dorado)
 
   // agenda
-  slotDurationMin Int   @default(30) // duración de turnos por defecto
-  slotGapMin      Int   @default(0) // tiempo entre turnos
-  minAdvanceHours Int   @default(2) // anticipación mínima (horas)
-  maxAdvanceDays  Int   @default(60) // anticipación máxima (días)
+  slotDurationMin Int @default(30) // duración de turnos por defecto
+  slotGapMin      Int @default(0) // tiempo entre turnos
+  minAdvanceHours Int @default(2) // anticipación mínima (horas)
+  maxAdvanceDays  Int @default(60) // anticipación máxima (días)
 
   // reservas públicas
   autoConfirmPublic Boolean @default(false) // confirmar reservas públicas al instante
@@ -191,11 +192,12 @@ model User {
   tenant   Tenant? @relation("TenantUsers", fields: [tenantId], references: [id], onDelete: Cascade)
   adminOf  Tenant? @relation("TenantAdmin")
 
-  barberProfile Barber?
-  createdVisits Visit[]       @relation("VisitCreatedBy")
-  redeemedRewards Reward[]    @relation("RewardRedeemedBy")
-  resolvedRequests ServiceRequest[] @relation("ServiceRequestResolvedBy")
-  auditLogs     AuditLog[]
+  barberProfile     Barber?
+  createdVisits     Visit[]            @relation("VisitCreatedBy")
+  redeemedRewards   Reward[]           @relation("RewardRedeemedBy")
+  resolvedRequests  ServiceRequest[]   @relation("ServiceRequestResolvedBy")
+  auditLogs         AuditLog[]
+  pushSubscriptions PushSubscription[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -207,9 +209,9 @@ model User {
 // ── BARBEROS ────────────────────────────────────────────────
 
 model Barber {
-  id       String  @id @default(cuid())
+  id       String @id @default(cuid())
   tenantId String
-  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   userId String? @unique
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -248,13 +250,13 @@ model BarberService {
 // ── CLIENTES ────────────────────────────────────────────────
 
 model Customer {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name      String
-  lastName  String
-  dni       String
-  whatsapp  String?
+  id       String  @id @default(cuid())
+  tenantId String
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name     String
+  lastName String
+  dni      String
+  whatsapp String?
 
   loyaltyCard     LoyaltyCard?
   appointments    Appointment[]
@@ -297,28 +299,28 @@ model Service {
 // ── TURNOS ──────────────────────────────────────────────────
 
 model Appointment {
-  id         String            @id @default(cuid())
-  tenantId   String
-  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customerId String?
-  customer   Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  id            String    @id @default(cuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   // Turnos cargados solo con nombre y apellido (sin DNI): no crean ficha de cliente.
   guestName     String?
   guestLastName String?
-  serviceId  String
-  service    Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  barberId   String
-  barber     Barber            @relation(fields: [barberId], references: [id], onDelete: Restrict)
+  serviceId     String
+  service       Service   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  barberId      String
+  barber        Barber    @relation(fields: [barberId], references: [id], onDelete: Restrict)
 
   startsAt    DateTime
   endsAt      DateTime
-  price       Decimal             @db.Decimal(10, 2) // precio registrado al reservar
+  price       Decimal           @db.Decimal(10, 2) // precio registrado al reservar
   durationMin Int
-  status      AppointmentStatus   @default(PENDING)
-  source      AppointmentSource   @default(MANUAL)
+  status      AppointmentStatus @default(PENDING)
+  source      AppointmentSource @default(MANUAL)
   notes       String?
 
-  visit Visit? // corte derivado de este turno
+  visit          Visit? // corte derivado de este turno
   serviceRequest ServiceRequest? // solicitud de sello QR vinculada (a lo sumo una)
 
   createdAt DateTime @default(now())
@@ -335,13 +337,13 @@ model Appointment {
 // dayOfWeek: 0=Dom, 1=Lun, ... 6=Sáb. openMinutes/closeMinutes: minutos desde medianoche.
 // barberId null => horario general de la barbería.
 model WorkingHours {
-  id         String  @id @default(cuid())
-  tenantId   String
-  barberId   String?
-  barber     Barber? @relation(fields: [barberId], references: [id], onDelete: Cascade)
-  dayOfWeek  Int
-  openMinutes  Int
-  closeMinutes Int
+  id                String  @id @default(cuid())
+  tenantId          String
+  barberId          String?
+  barber            Barber? @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  dayOfWeek         Int
+  openMinutes       Int
+  closeMinutes      Int
   breakStartMinutes Int?
   breakEndMinutes   Int?
 
@@ -351,15 +353,15 @@ model WorkingHours {
 
 // Bloqueos puntuales, feriados y vacaciones
 model ScheduleBlock {
-  id        String            @id @default(cuid())
-  tenantId  String
-  barberId  String?
-  barber    Barber?           @relation(fields: [barberId], references: [id], onDelete: Cascade)
-  type      ScheduleBlockType @default(BLOCK)
-  date      String // día afectado (YYYY-MM-DD)
+  id           String            @id @default(cuid())
+  tenantId     String
+  barberId     String?
+  barber       Barber?           @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  type         ScheduleBlockType @default(BLOCK)
+  date         String // día afectado (YYYY-MM-DD)
   startMinutes Int?
   endMinutes   Int?
-  reason    String?
+  reason       String?
 
   createdAt DateTime @default(now())
 
@@ -370,13 +372,13 @@ model ScheduleBlock {
 // ── FIDELIZACIÓN ────────────────────────────────────────────
 
 model LoyaltyCard {
-  id         String @id @default(cuid())
+  id         String   @id @default(cuid())
   tenantId   String
-  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customerId String @unique
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId String   @unique
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
-  stampsCurrent Int @default(0) // sellos en la ronda actual (0..stampsPerReward)
+  stampsCurrent    Int @default(0) // sellos en la ronda actual (0..stampsPerReward)
   rewardsAvailable Int @default(0) // premios sin canjear
   rewardsRedeemed  Int @default(0)
   totalStamps      Int @default(0) // sellos históricos
@@ -392,14 +394,14 @@ model LoyaltyCard {
 }
 
 model LoyaltyStamp {
-  id       String   @id @default(cuid())
-  tenantId String
-  cardId   String
-  card     LoyaltyCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  visitId  String? @unique // corte que generó el sello (un solo sello por visita)
-  visit    Visit?  @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  id         String      @id @default(cuid())
+  tenantId   String
+  cardId     String
+  card       LoyaltyCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  visitId    String?     @unique // corte que generó el sello (un solo sello por visita)
+  visit      Visit?      @relation(fields: [visitId], references: [id], onDelete: SetNull)
   customerId String?
-  customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customer   Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
 
@@ -408,15 +410,15 @@ model LoyaltyStamp {
 }
 
 model Reward {
-  id       String       @id @default(cuid())
-  tenantId String
-  cardId   String
-  card     LoyaltyCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
-  status   RewardStatus @default(AVAILABLE)
-  grantedAt DateTime    @default(now())
-  redeemedAt DateTime?
+  id               String       @id @default(cuid())
+  tenantId         String
+  cardId           String
+  card             LoyaltyCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  status           RewardStatus @default(AVAILABLE)
+  grantedAt        DateTime     @default(now())
+  redeemedAt       DateTime?
   redeemedByUserId String?
-  redeemedBy User?      @relation("RewardRedeemedBy", fields: [redeemedByUserId], references: [id], onDelete: SetNull)
+  redeemedBy       User?        @relation("RewardRedeemedBy", fields: [redeemedByUserId], references: [id], onDelete: SetNull)
 
   visit Visit? // corte gratis que canjeó este premio
 
@@ -427,32 +429,32 @@ model Reward {
 // ── CORTES (visitas realizadas) ────────────────────────────
 
 model Visit {
-  id       String   @id @default(cuid())
-  tenantId String
-  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customerId String
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  barberId String?
-  barber   Barber?  @relation(fields: [barberId], references: [id], onDelete: SetNull)
-  serviceId String? // puede ser nulo si el servicio fue eliminado
-  service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  barberId   String?
+  barber     Barber?  @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  serviceId  String? // puede ser nulo si el servicio fue eliminado
+  service    Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
 
-  appointmentId String? @unique
+  appointmentId String?      @unique
   appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
 
-  date      DateTime @default(now())
-  price     Decimal  @db.Decimal(10, 2)
-  isFree    Boolean  @default(false) // corte gratis (premio)
+  date                DateTime @default(now())
+  price               Decimal  @db.Decimal(10, 2)
+  isFree              Boolean  @default(false) // corte gratis (premio)
   serviceNameSnapshot String? // nombre del servicio en el momento del corte
-  notes     String?
+  notes               String?
 
   createdByUserId String?
-  createdBy User?   @relation("VisitCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdBy       User?   @relation("VisitCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   rewardId String? @unique
-  reward   Reward?  @relation(fields: [rewardId], references: [id], onDelete: SetNull)
+  reward   Reward? @relation(fields: [rewardId], references: [id], onDelete: SetNull)
 
-  stamps LoyaltyStamp[]
+  stamps         LoyaltyStamp[]
   serviceRequest ServiceRequest?
 
   createdAt DateTime @default(now())
@@ -465,21 +467,21 @@ model Visit {
 // ── SOLICITUDES DE CORTE (QR / sin turno) ──────────────────
 
 model ServiceRequest {
-  id         String              @id @default(cuid())
+  id         String   @id @default(cuid())
   tenantId   String
   customerId String
-  customer   Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   serviceId  String
-  service    Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  service    Service  @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   barberId   String?
-  barber     Barber?             @relation(fields: [barberId], references: [id], onDelete: SetNull)
+  barber     Barber?  @relation(fields: [barberId], references: [id], onDelete: SetNull)
 
   // Turno vinculado (a lo sumo una solicitud por turno, incluso rechazada)
   appointmentId String?      @unique
   appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
 
-  type               ServiceRequestType   @default(WALK_IN)
-  status             ServiceRequestStatus @default(PENDING)
+  type                ServiceRequestType   @default(WALK_IN)
+  status              ServiceRequestStatus @default(PENDING)
   // Snapshot validado en el servidor al crear la solicitud (el cliente no puede alterarlo)
   serviceNameSnapshot String?
   priceSnapshot       Decimal?             @db.Decimal(10, 2)
@@ -506,19 +508,66 @@ model ServiceRequest {
   @@index([barberId])
 }
 
+// ── NOTIFICACIONES PUSH ─────────────────────────────────────
+
+// Claves VAPID persistidas para que las notificaciones funcionen sin
+// configuración manual. Se pueden sobrescribir con VAPID_PUBLIC_KEY /
+// VAPID_PRIVATE_KEY en variables de entorno.
+model PushConfig {
+  id         String   @id @default("default")
+  publicKey  String
+  privateKey String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model PushSubscription {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId  String
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  endpoint  String  @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+
+  deliveries NotificationDelivery[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([tenantId])
+}
+
+model NotificationDelivery {
+  id             String           @id @default(cuid())
+  subscriptionId String
+  subscription   PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  userId         String
+  key            String // "daily:YYYY-MM-DD" | "appt:<appointmentId>:10m"
+  kind           String // "DAILY_SUMMARY" | "APPOINTMENT_REMINDER"
+
+  createdAt DateTime @default(now())
+
+  @@unique([subscriptionId, key])
+  @@index([userId, createdAt])
+}
+
 // ── AUDITORÍA ───────────────────────────────────────────────
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  tenantId  String?
-  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action    String // ej: "tenant.create", "appointment.cancel"
-  entity    String // ej: "Tenant", "Appointment"
-  entityId  String?
-  detail    Json?
-  ip        String?
+  id       String  @id @default(cuid())
+  tenantId String?
+  tenant   Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId   String?
+  user     User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action   String // ej: "tenant.create", "appointment.cancel"
+  entity   String // ej: "Tenant", "Appointment"
+  entityId String?
+  detail   Json?
+  ip       String?
 
   createdAt DateTime @default(now())
 

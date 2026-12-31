@@ -109,6 +109,11 @@ export async function logoutAction() {
   const session = await getSession();
   await destroySession();
   if (session?.sub) {
+    // Al cerrar sesión se cortan las notificaciones push en todos los
+    // dispositivos del usuario; al volver a ingresar puede reactivarlas.
+    await prisma.pushSubscription
+      .deleteMany({ where: { userId: session.sub } })
+      .catch(() => undefined);
     await prisma.auditLog
       .create({
         data: {

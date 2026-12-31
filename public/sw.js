@@ -81,3 +81,53 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Notificaciones push: resumen diario a las 6 a.m. y aviso 10 minutos antes.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+
+  const title = data.title || "ADS BARBER";
+  const options = {
+    body: data.body || "",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { url: data.url || "/panel/agenda" },
+    vibrate: [180, 80, 180],
+  };
+  if (data.tag) {
+    options.tag = data.tag;
+    options.renotify = Boolean(data.renotify);
+  }
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const rawUrl =
+    (event.notification.data && event.notification.data.url) ||
+    "/panel/agenda";
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of windows) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        await client.focus().catch(() => undefined);
+        if ("navigate" in client) {
+          await client.navigate(targetUrl).catch(() => undefined);
+        }
+        return;
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
+  );
+});

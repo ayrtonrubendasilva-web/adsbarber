@@ -113,6 +113,7 @@ type AgendaData = {
   modality: string;
   isAdmin: boolean;
   barberScopeId: string | null;
+  loyaltyEnabled: boolean;
   defaultDurationMin: number;
   appointments: Appt[];
   barbers: { id: string; name: string; active: boolean; isPrimary: boolean }[];
@@ -343,8 +344,8 @@ export function AgendaClient({ data }: { data: AgendaData }) {
               {selected.isGuest && selected.status === "PENDING" && (
                 <p className="rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">
                   Este turno se cargó solo con nombre y apellido. Para
-                  finalizarlo y acreditar el sello vas a necesitar el DNI del
-                  cliente.
+                  acreditarlo y sumar el sello vas a necesitar el DNI del
+                  cliente; también podés finalizarlo sin acreditar sello.
                 </p>
               )}
 
@@ -456,19 +457,22 @@ export function AgendaClient({ data }: { data: AgendaData }) {
         appt={selected}
         data={data}
         busy={busy}
-        onFinish={async (serviceId, price, dni) => {
+        onFinish={async (serviceId, price, dni, skipStamp) => {
           if (!selected) return;
           const r = await completeAppointmentAction({
             id: selected.id,
             serviceId,
             price,
             dni: dni || undefined,
+            skipStamp,
           });
           if (r.ok) {
             toast.success(
-              r.data?.rewardCreated
-                ? "Asistió: corte finalizado ¡y premio generado!"
-                : "Asistió: corte finalizado",
+              skipStamp
+                ? "Asistió: turno finalizado sin acreditar sello"
+                : r.data?.rewardCreated
+                  ? "Asistió: corte finalizado ¡y premio generado!"
+                  : "Asistió: corte finalizado",
             );
             setFinishOpen(false);
             setSelected(null);
@@ -1939,23 +1943,32 @@ function FinishDialog({
   appt: Appt | null;
   data: AgendaData;
   busy: boolean;
-  onFinish: (serviceId: string, price: number, dni?: string) => void;
+  onFinish: (
+    serviceId: string,
+    price: number,
+    dni?: string,
+    skipStamp?: boolean,
+  ) => Promise<void> | void;
 }) {
   const [serviceId, setServiceId] = useState("");
   const [price, setPrice] = useState("");
   const [dni, setDni] = useState("");
+  const [finishing, setFinishing] = useState<"stamp" | "no-stamp" | null>(null);
   useEffect(() => {
     if (appt) {
       setServiceId(appt.serviceId);
       setPrice(String(appt.price));
       setDni(appt.customerDni ?? "");
+      setFinishing(null);
     }
   }, [appt]);
 
   if (!appt) return null;
   const needsDni = !appt.customerId;
+  const loyaltyEnabled = data.loyaltyEnabled;
+  const working = busy || finishing !== null;
 
-  function submit() {
+  async function submit(skipStamp: boolean) {
     if (!serviceId) {
       toast.error("Seleccioná un servicio");
       return;
@@ -1965,11 +1978,26 @@ function FinishDialog({
       toast.error("Ingresá un precio válido");
       return;
     }
-    if (needsDni && dni.trim().length < 4) {
+    const cleanDni = dni.trim();
+    if (!skipStamp && needsDni && cleanDni.length < 4) {
       toast.error("Ingresá el DNI del cliente para vincularlo y acreditar el sello");
       return;
     }
-    onFinish(serviceId, priceNum, needsDni ? dni.trim() : undefined);
+    if (skipStamp && cleanDni.length > 0 && cleanDni.length < 4) {
+      toast.error("El DNI ingresado es inválido");
+      return;
+    }
+    setFinishing(skipStamp ? "no-stamp" : "stamp");
+    try {
+      await onFinish(
+        serviceId,
+        priceNum,
+        cleanDni ? cleanDni : undefined,
+        skipStamp,
+      );
+    } finally {
+      setFinishing(null);
+    }
   }
 
   return (
@@ -1978,8 +2006,9 @@ function FinishDialog({
         <DialogHeader>
           <DialogTitle>Finalizar turno (Asistió)</DialogTitle>
           <DialogDescription>
-            Registrar el corte y acreditar un sello de fidelización para{" "}
-            {appt.customerName}.
+            {loyaltyEnabled
+              ? `Registrá el corte y elegí si acreditás un sello de fidelización para ${appt.customerName}.`
+              : `Registrá el corte para ${appt.customerName}. Esta barbería no tiene fidelización activa, así que el turno se finaliza sin acreditar sello.`}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -1994,8 +2023,9 @@ function FinishDialog({
                 placeholder="DNI para vincular al cliente"
               />
               <p className="text-xs text-muted-foreground">
-                El turno no tenía un cliente vinculado. Ingresá el DNI para
-                buscar o crear su ficha y acreditar el sello.
+                {loyaltyEnabled
+                  ? "El turno no tenía un cliente vinculado. Ingresá el DNI para buscar o crear su ficha y acreditar el sello. Si finalizás sin acreditar sello, podés dejarlo vacío y el turno se marca como finalizado."
+                  : "El turno no tenía un cliente vinculado. Si ingresás el DNI se vincula la ficha y se registra el corte; si lo dejás vacío, el turno se marca como finalizado igual."}
               </p>
             </div>
           )}
@@ -2015,11 +2045,47 @@ function FinishDialog({
             <Input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-          <Button onClick={submit} disabled={busy}>
-            {busy ? <Spinner /> : <UserCheck className="h-4 w-4" />} Finalizar y acreditar sello
+        <DialogFooter className="gap-2 sm:flex-wrap">
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={working}
+          >
+            Cancelar
           </Button>
+          {loyaltyEnabled ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => void submit(true)}
+                disabled={working}
+              >
+                {finishing === "no-stamp" ? (
+                  <Spinner />
+                ) : (
+                  <Scissors className="h-4 w-4" />
+                )}{" "}
+                Finalizar sin acreditar sello
+              </Button>
+              <Button onClick={() => void submit(false)} disabled={working}>
+                {finishing === "stamp" || busy ? (
+                  <Spinner />
+                ) : (
+                  <UserCheck className="h-4 w-4" />
+                )}{" "}
+                Finalizar y acreditar sello
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => void submit(true)} disabled={working}>
+              {finishing === "no-stamp" || busy ? (
+                <Spinner />
+              ) : (
+                <UserCheck className="h-4 w-4" />
+              )}{" "}
+              Finalizar sin acreditar sello
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

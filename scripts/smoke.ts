@@ -22,6 +22,14 @@ import {
   isBarberFree,
 } from "../src/lib/services/availability";
 import { ensureTenantSettings } from "../src/lib/services/settings";
+import {
+  argentinaDateKey,
+  buildAppointmentReminderMessage,
+  buildDailySummaryMessage,
+  getOrCreateVapidKeys,
+  removePushSubscription,
+  savePushSubscription,
+} from "../src/lib/services/notifications";
 import { argentinaDayRange } from "../src/lib/utils";
 
 const prisma = new PrismaClient();
@@ -1185,6 +1193,124 @@ async function main() {
     } finally {
       await prisma.tenant.delete({ where: { id: otherTenant.id } });
     }
+  }
+
+  // (14) Finalizar sin acreditar sello (barberías que no usan fidelización)
+  {
+    const c = await makeQrCustomer("SinSello");
+    const s = await makeQrService("Corte Sin Sello", 4500);
+    const appt = await makePendingQrAppt(c.id, s.id, 4500);
+    const res = await completeAppointment({
+      tenantId: tenant.id,
+      appointmentId: appt.id,
+      userId: admin.id,
+      skipStamp: true,
+    });
+    const apptAfter = await prisma.appointment.findUnique({ where: { id: appt.id } });
+    const visit = await prisma.visit.findUnique({ where: { appointmentId: appt.id } });
+    const card = await cardOf(c.id);
+    check(
+      "finalizar sin sello: completa turno y registra corte sin acreditar sello",
+      apptAfter?.status === "COMPLETED" &&
+        !!visit &&
+        res.reward === null &&
+        (card?.totalStamps ?? 0) === 0,
+      { apptAfter, visit, card },
+    );
+
+    const guest = await makeGuestQrAppt(s.id, 4500, todayNoon, "Sin", "Ficha");
+    const guestRes = await completeAppointment({
+      tenantId: tenant.id,
+      appointmentId: guest.id,
+      userId: admin.id,
+      skipStamp: true,
+    });
+    const guestAfter = await prisma.appointment.findUnique({ where: { id: guest.id } });
+    const guestVisit = await prisma.visit.findUnique({ where: { appointmentId: guest.id } });
+    check(
+      "finalizar sin sello: turno sin DNI se completa sin exigir DNI ni crear visita",
+      guestAfter?.status === "COMPLETED" &&
+        guestAfter?.customerId === null &&
+        guestAfter?.guestName === "Sin" &&
+        guestVisit === null &&
+        guestRes.visit === null,
+      { guestAfter, guestVisit, guestRes },
+    );
+  }
+
+  // (15) Notificaciones push: mensajes, claves VAPID y suscripciones
+  {
+    const summary3 = buildDailySummaryMessage(3, "2026-12-31");
+    const summary1 = buildDailySummaryMessage(1, "2026-12-31");
+    const summary0 = buildDailySummaryMessage(0, "2026-12-31");
+    const reminder = buildAppointmentReminderMessage({
+      time: "15:30",
+      personName: "Juan Pérez",
+      dateKey: "2026-12-31",
+      appointmentId: "appt-1",
+    });
+    check(
+      "notificaciones: resumen 6 a.m. informa la cantidad de turnos del día",
+      summary3.body === "Hoy tenés 3 turnos agendados." &&
+        summary1.body === "Hoy tenés 1 turno agendado." &&
+        summary0.body === "Hoy no tenés turnos agendados." &&
+        summary3.url === "/panel/agenda?view=day&date=2026-12-31",
+      { summary3, summary1, summary0 },
+    );
+    check(
+      "notificaciones: aviso 10 min antes indica hora y persona del turno",
+      reminder.body ===
+        "A las 15:30 hs tenés un turno agendado con Juan Pérez." &&
+        reminder.title === "Turno en 10 minutos" &&
+        reminder.tag === "turno-appt-1",
+      reminder,
+    );
+    check(
+      "notificaciones: fecha argentina del resumen",
+      argentinaDateKey(new Date("2026-12-31T02:30:00.000Z")) === "2026-12-30",
+      argentinaDateKey(new Date("2026-12-31T02:30:00.000Z")),
+    );
+
+    const keys1 = await getOrCreateVapidKeys();
+    const keys2 = await getOrCreateVapidKeys();
+    check(
+      "notificaciones: claves VAPID persistentes y reutilizables",
+      keys1.publicKey.length > 40 &&
+        keys1.privateKey.length > 20 &&
+        keys1.publicKey === keys2.publicKey &&
+        keys1.privateKey === keys2.privateKey,
+    );
+
+    const endpoint = `https://push.example.test/${slug}`;
+    await savePushSubscription({
+      userId: admin.id,
+      tenantId: tenant.id,
+      endpoint,
+      p256dh: "x".repeat(30),
+      auth: "y".repeat(16),
+      userAgent: "smoke",
+    });
+    const saved = await prisma.pushSubscription.findUnique({
+      where: { endpoint },
+    });
+    check(
+      "notificaciones: suscripción guardada para el usuario y su barbería",
+      saved?.userId === admin.id && saved?.tenantId === tenant.id,
+      saved,
+    );
+    await removePushSubscription({ userId: "otro-usuario", endpoint });
+    const stillThere = await prisma.pushSubscription.findUnique({
+      where: { endpoint },
+    });
+    await removePushSubscription({ userId: admin.id, endpoint });
+    const removed = await prisma.pushSubscription.findUnique({
+      where: { endpoint },
+    });
+    check(
+      "notificaciones: baja de suscripción respeta el usuario dueño",
+      stillThere !== null && removed === null,
+      { stillThere, removed },
+    );
   }
 
   // limpieza

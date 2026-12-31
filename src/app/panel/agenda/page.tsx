@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireTenantModule } from "@/lib/access";
+import { hasModule } from "@/lib/modules";
 import { getTenantSettings } from "@/lib/services/settings";
 import { toDateKey, parseDateKey, toNumber } from "@/lib/utils";
 import { AgendaClient } from "./agenda-client";
@@ -81,6 +82,7 @@ export default async function AgendaPage({
     modality: tenant.modality,
     isAdmin: user.role === "ADMIN",
     barberScopeId,
+    loyaltyEnabled: hasModule(tenant.modules, "FIDELIZACION"),
     defaultDurationMin: settings.slotDurationMin,
     appointments: appointments.map((a) => ({
       id: a.id,

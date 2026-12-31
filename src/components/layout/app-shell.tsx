@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/components/theme-provider";
 import { InstallAppButton } from "@/components/install-app-button";
+import { NotificationToggle } from "@/components/notification-toggle";
 import { logoutAction } from "@/lib/actions/auth";
 
 export type ShellUser = {
@@ -119,6 +120,10 @@ export function AppShell({
   const logoutFormRef = React.useRef<HTMLFormElement>(null);
   const { theme, toggle } = useTheme();
   const items = buildNav(variant, user.role, modules);
+  const canNotify =
+    variant === "panel" &&
+    user.role !== "SUPERADMIN" &&
+    (!modules || modules.includes("AGENDA"));
   const fullName = `${user.name} ${user.lastName}`.trim();
 
   // Cerrar el menú móvil al navegar.
@@ -259,6 +264,7 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <InstallAppButton className="hidden sm:inline-flex" />
+            {canNotify && <NotificationToggle />}
             <Button
               variant="ghost"
               size="icon"

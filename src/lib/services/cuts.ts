@@ -89,6 +89,12 @@ export async function completeAppointment(input: {
   price?: number;
   /** Cliente a vincular cuando el turno se cargó solo con nombre y apellido. */
   customerId?: string;
+  /**
+   * Finaliza el turno sin acreditar sello (para barberías que no usan
+   * fidelización o atenciones puntuales). Si el turno no tiene cliente, se
+   * marca como completado sin crear un corte en la ficha.
+   */
+  skipStamp?: boolean;
 }) {
   try {
     return await prisma.$transaction(
@@ -108,16 +114,6 @@ export async function completeAppointment(input: {
         }
 
         const customerId = appt.customerId ?? input.customerId ?? null;
-        if (!customerId) {
-          throw new AppError(
-            "Este turno no tiene un cliente vinculado. Ingresá el DNI para acreditarlo y sumar el sello.",
-            400,
-          );
-        }
-        const customer = await tx.customer.findFirst({
-          where: { id: customerId, tenantId: input.tenantId },
-        });
-        if (!customer) throw new AppError("Cliente no encontrado.", 404);
 
         const service = input.serviceId
           ? await tx.service.findFirst({
@@ -139,6 +135,49 @@ export async function completeAppointment(input: {
         });
         if (alreadyVisited) {
           throw new AppError("Este turno ya tiene un corte registrado.", 409);
+        }
+
+        if (customerId) {
+          const customer = await tx.customer.findFirst({
+            where: { id: customerId, tenantId: input.tenantId },
+          });
+          if (!customer) throw new AppError("Cliente no encontrado.", 404);
+        } else if (!input.skipStamp) {
+          throw new AppError(
+            "Este turno no tiene un cliente vinculado. Ingresá el DNI para acreditarlo y sumar el sello.",
+            400,
+          );
+        }
+
+        // Finalizar sin cliente ni DNI: se marca el turno como completado sin
+        // crear visita en una ficha (no hay cliente al cual asociarla).
+        if (!customerId) {
+          await tx.appointment.update({
+            where: { id: appt.id },
+            data: {
+              status: "COMPLETED",
+              serviceId: service.id,
+              price,
+            },
+          });
+
+          await tx.serviceRequest.updateMany({
+            where: {
+              tenantId: input.tenantId,
+              appointmentId: appt.id,
+              status: "PENDING",
+            },
+            data: {
+              status: "REJECTED",
+              rejectionReason:
+                "El turno fue finalizado directamente por la barbería.",
+              resolvedAt: new Date(),
+              resolvedByUserId: input.userId,
+              dedupeKey: null,
+            },
+          });
+
+          return { visit: null, reward: null };
         }
 
         const visit = await tx.visit.create({
@@ -186,7 +225,7 @@ export async function completeAppointment(input: {
         });
 
         let reward = null;
-        if (await isLoyaltyEnabled(tx, input.tenantId)) {
+        if (!input.skipStamp && (await isLoyaltyEnabled(tx, input.tenantId))) {
           const r = await grantStamp(tx, input.tenantId, customerId, visit.id);
           reward = r.reward;
         }

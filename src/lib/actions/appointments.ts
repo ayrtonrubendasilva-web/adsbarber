@@ -334,6 +334,8 @@ export async function completeAppointmentAction(input: {
   dni?: string;
   name?: string;
   lastName?: string;
+  /** Finaliza el turno sin acreditar sello de fidelización. */
+  skipStamp?: boolean;
 }): Promise<ActionResult<{ rewardCreated: boolean }>> {
   return run(async () => {
     const user = await requireTenantActionUser();
@@ -367,6 +369,7 @@ export async function completeAppointmentAction(input: {
       serviceId: input.serviceId,
       price: input.price,
       customerId,
+      skipStamp: input.skipStamp,
     });
     return { rewardCreated: result.reward != null };
   });
